@@ -1,0 +1,2 @@
+namespace NovelVerse.Api.Configuration;
+

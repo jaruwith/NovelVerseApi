@@ -1,0 +1,17 @@
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Infrastructure.deps.json
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Infrastructure.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Infrastructure.pdb
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Application.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Domain.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Application.pdb
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Domain.pdb
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.csproj.AssemblyReference.cache
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.GeneratedMSBuildEditorConfig.editorconfig
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.AssemblyInfoInputs.cache
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.AssemblyInfo.cs
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.csproj.CoreCompileInputs.cache
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVer.7C09712E.Up2Date
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\refint\NovelVerse.Infrastructure.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.pdb
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\ref\NovelVerse.Infrastructure.dll

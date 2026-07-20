@@ -1,0 +1,40 @@
+using Microsoft.Extensions.DependencyInjection;
+using NovelVerse.Application.Features.Story.Interfaces;
+using NovelVerse.Application.Features.Story.Services;
+using NovelVerse.Application.Features.Chapter.Interfaces;
+using NovelVerse.Application.Features.Chapter.Services;
+using NovelVerse.Application.Features.Comment.Interfaces;
+using NovelVerse.Application.Features.Comment.Services;
+using NovelVerse.Application.Features.Creator.Interfaces;
+using NovelVerse.Application.Features.Creator.Services;
+using NovelVerse.Application.Features.Moderation.Interfaces;
+using NovelVerse.Application.Features.Moderation.Services;
+using NovelVerse.Application.Features.Advertisement.Interfaces;
+using NovelVerse.Application.Features.Advertisement.Services;
+using NovelVerse.Application.Features.Search.Interfaces;
+using NovelVerse.Application.Features.Search.Services;
+using NovelVerse.Application.Features.Membership.Interfaces;
+using NovelVerse.Application.Features.Membership.Services;
+using NovelVerse.Application.Features.Analytics.Interfaces;
+using NovelVerse.Application.Features.Analytics.Services;
+
+namespace NovelVerse.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddScoped<IStoryService, StoryService>();
+        services.AddScoped<IChapterService, ChapterService>();
+        services.AddScoped<ICommentService, CommentService>();
+        services.AddScoped<ICreatorService, CreatorService>();
+        services.AddScoped<IModerationService, ModerationService>();
+        services.AddScoped<IAdvertisementService, AdvertisementService>();
+        services.AddScoped<ISearchService, SearchService>();
+        services.AddScoped<IMembershipService, MembershipService>();
+        services.AddScoped<IAnalyticsService, AnalyticsService>();
+
+        return services;
+    }
+}
+

@@ -1,0 +1,2 @@
+namespace NovelVerse.Infrastructure.Storage;
+

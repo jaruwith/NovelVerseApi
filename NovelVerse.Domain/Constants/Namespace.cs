@@ -1,0 +1,2 @@
+namespace NovelVerse.Domain.Constants;
+

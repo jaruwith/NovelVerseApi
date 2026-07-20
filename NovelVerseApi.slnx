@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="NovelVerse.Api/NovelVerse.Api.csproj" />
+  <Project Path="NovelVerse.Application/NovelVerse.Application.csproj" />
+  <Project Path="NovelVerse.Domain/NovelVerse.Domain.csproj" />
+  <Project Path="NovelVerse.Infrastructure/NovelVerse.Infrastructure.csproj" />
+</Solution>

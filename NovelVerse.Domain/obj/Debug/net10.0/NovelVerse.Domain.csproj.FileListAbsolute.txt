@@ -1,0 +1,11 @@
+C:\work\NovelVerseApi\NovelVerse.Domain\bin\Debug\net10.0\NovelVerse.Domain.deps.json
+C:\work\NovelVerseApi\NovelVerse.Domain\bin\Debug\net10.0\NovelVerse.Domain.dll
+C:\work\NovelVerseApi\NovelVerse.Domain\bin\Debug\net10.0\NovelVerse.Domain.pdb
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.GeneratedMSBuildEditorConfig.editorconfig
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.AssemblyInfoInputs.cache
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.AssemblyInfo.cs
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.csproj.CoreCompileInputs.cache
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.dll
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\refint\NovelVerse.Domain.dll
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\NovelVerse.Domain.pdb
+C:\work\NovelVerseApi\NovelVerse.Domain\obj\Debug\net10.0\ref\NovelVerse.Domain.dll
