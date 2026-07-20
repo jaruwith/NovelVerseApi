@@ -7,7 +7,9 @@ NovelVerse API is the .NET backend foundation for the NovelVerse platform. The r
 - .NET 10 and ASP.NET Core controllers
 - Built-in ASP.NET Core OpenAPI generation and Problem Details
 - Scalar OpenAPI UI in Development
-- xUnit integration and unit tests
+- EF Core 10 with Npgsql and PostgreSQL 16
+- JWT bearer authentication and hashed rotating refresh tokens
+- xUnit and PostgreSQL Testcontainers integration tests
 
 ## Architecture
 
@@ -37,4 +39,6 @@ The root URL is intentionally unmapped and returns 404. OpenAPI JSON and Scalar 
 
 ## Current status
 
-The shared API foundation, error conventions, pagination contracts, health endpoint, OpenAPI UI, and focused tests are implemented. Identity, JWT authentication, database entities, persistence, and migrations are not implemented yet.
+The shared API foundation and Sprint 1A Identity Foundation are implemented: social identity persistence, legal-document acceptance and activation, JWT access tokens, refresh rotation/revocation, and a Development-only simulated sign-in. The initial `IdentityFoundation` migration is included.
+
+Real Google and Facebook OAuth are not implemented; they are planned for Sprint 1B. Password authentication is intentionally absent. See `docs/development/SPRINT_01A_IDENTITY_FOUNDATION.md` for PostgreSQL, User Secrets, migration, and test setup.

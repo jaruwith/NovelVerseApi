@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("NovelVerse.Infrastructure")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9365229c6208deff4ecab47ac921d7d2be390908")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+eba1ed11b2e9c4423bc8920a9aee3e8a14e003f8")]
 [assembly: System.Reflection.AssemblyProductAttribute("NovelVerse.Infrastructure")]
 [assembly: System.Reflection.AssemblyTitleAttribute("NovelVerse.Infrastructure")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
