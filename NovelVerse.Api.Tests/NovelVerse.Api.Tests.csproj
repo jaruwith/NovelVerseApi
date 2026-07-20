@@ -16,11 +16,13 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.13.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NovelVerse.Api\NovelVerse.Api.csproj" />
     <ProjectReference Include="..\NovelVerse.Application\NovelVerse.Application.csproj" />
+    <ProjectReference Include="..\NovelVerse.Infrastructure\NovelVerse.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

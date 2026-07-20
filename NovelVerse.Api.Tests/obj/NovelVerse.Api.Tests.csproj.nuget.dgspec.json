@@ -10,7 +10,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Api.Tests\\NovelVerse.Api.Tests.csproj",
         "projectName": "NovelVerse.Api.Tests",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Api.Tests\\NovelVerse.Api.Tests.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Api.Tests\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -38,6 +38,9 @@
               },
               "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj": {
                 "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj"
+              },
+              "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj": {
+                "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj"
               }
             }
           }
@@ -66,6 +69,10 @@
             "Microsoft.NET.Test.Sdk": {
               "target": "Package",
               "version": "[18.0.1, )"
+            },
+            "Testcontainers.PostgreSql": {
+              "target": "Package",
+              "version": "[4.13.0, )"
             },
             "xunit": {
               "target": "Package",
@@ -378,7 +385,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Api\\NovelVerse.Api.csproj",
         "projectName": "NovelVerse.Api",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Api\\NovelVerse.Api.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Api\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -427,7 +434,17 @@
           "framework": "net10.0",
           "targetAlias": "net10.0",
           "dependencies": {
+            "Microsoft.AspNetCore.Authentication.JwtBearer": {
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
             "Microsoft.AspNetCore.OpenApi": {
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
+            "Microsoft.EntityFrameworkCore.Design": {
+              "include": "Runtime, Build, Native, ContentFiles, Analyzers, BuildTransitive",
+              "suppressParent": "All",
               "target": "Package",
               "version": "[10.0.10, )"
             },
@@ -883,7 +900,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
         "projectName": "NovelVerse.Application",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -931,7 +948,7 @@
           "dependencies": {
             "Microsoft.Extensions.DependencyInjection.Abstractions": {
               "target": "Package",
-              "version": "[10.0.0, )"
+              "version": "[10.0.10, )"
             }
           },
           "imports": [
@@ -1234,7 +1251,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\NovelVerse.Domain.csproj",
         "projectName": "NovelVerse.Domain",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\NovelVerse.Domain.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -1575,7 +1592,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj",
         "projectName": "NovelVerse.Infrastructure",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -1624,9 +1641,35 @@
           "framework": "net10.0",
           "targetAlias": "net10.0",
           "dependencies": {
+            "Microsoft.EntityFrameworkCore": {
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
+            "Microsoft.EntityFrameworkCore.Design": {
+              "include": "Runtime, Build, Native, ContentFiles, Analyzers, BuildTransitive",
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
+            "Microsoft.EntityFrameworkCore.Relational": {
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
             "Microsoft.Extensions.DependencyInjection.Abstractions": {
               "target": "Package",
-              "version": "[10.0.0, )"
+              "version": "[10.0.10, )"
+            },
+            "Microsoft.Extensions.Options.ConfigurationExtensions": {
+              "target": "Package",
+              "version": "[10.0.10, )"
+            },
+            "Npgsql.EntityFrameworkCore.PostgreSQL": {
+              "target": "Package",
+              "version": "[10.0.3, )"
+            },
+            "System.IdentityModel.Tokens.Jwt": {
+              "target": "Package",
+              "version": "[8.19.2, )"
             }
           },
           "imports": [

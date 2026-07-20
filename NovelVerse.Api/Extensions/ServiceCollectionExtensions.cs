@@ -1,5 +1,11 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using NovelVerse.Api.Configuration;
+using NovelVerse.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Api.Middleware;
 
@@ -7,7 +13,7 @@ namespace NovelVerse.Api.Extensions;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddApiFoundation(this IServiceCollection services)
+    public static IServiceCollection AddApiFoundation(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
     {
         services
             .AddControllers()
@@ -15,10 +21,44 @@ public static class ServiceCollectionExtensions
             {
                 options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
                 options.JsonSerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.CamelCase;
+                options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
             });
+        services.Configure<MvcOptions>(_ => { });
+        services.AddControllers().ConfigureApplicationPartManager(manager =>
+            manager.FeatureProviders.Add(new DevelopmentOnlyControllerFeatureProvider(environment.IsDevelopment())));
 
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
+        var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
+            ?? throw new InvalidOperationException("JWT configuration is required.");
+        if (jwt.SigningKey.Length < 32) throw new InvalidOperationException("JWT signing key must contain at least 32 characters.");
+        if (!environment.IsDevelopment() && jwt.SigningKey.StartsWith("DEVELOPMENT_PLACEHOLDER", StringComparison.Ordinal))
+            throw new InvalidOperationException("The development JWT signing key cannot be used outside Development.");
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+        {
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true, ValidIssuer = jwt.Issuer,
+                ValidateAudience = true, ValidAudience = jwt.Audience,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.FromSeconds(30)
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnChallenge = async context =>
+                {
+                    context.HandleResponse();
+                    await WriteAuthenticationProblemAsync(context.HttpContext, StatusCodes.Status401Unauthorized,
+                        "Unauthorized", "unauthorized", "Authentication is required to access this resource.");
+                },
+                OnForbidden = context => WriteAuthenticationProblemAsync(context.HttpContext, StatusCodes.Status403Forbidden,
+                    "Forbidden", "forbidden", "Access to this resource is forbidden.")
+            };
+        });
+        services.AddAuthorization();
 
         services.Configure<ApiBehaviorOptions>(options =>
         {
@@ -50,5 +90,23 @@ public static class ServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    private static Task WriteAuthenticationProblemAsync(HttpContext context, int status, string title, string errorCode, string detail)
+    {
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "application/problem+json";
+        return context.Response.WriteAsJsonAsync(new ProblemDetails
+        {
+            Status = status,
+            Title = title,
+            Detail = detail,
+            Instance = context.Request.Path,
+            Extensions =
+            {
+                ["errorCode"] = errorCode,
+                ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+            }
+        });
     }
 }

@@ -19,6 +19,8 @@ using NovelVerse.Application.Features.Membership.Interfaces;
 using NovelVerse.Application.Features.Membership.Services;
 using NovelVerse.Application.Features.Analytics.Interfaces;
 using NovelVerse.Application.Features.Analytics.Services;
+using NovelVerse.Application.Features.Identity.Interfaces;
+using NovelVerse.Application.Features.Identity.Services;
 
 namespace NovelVerse.Application;
 
@@ -27,6 +29,8 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddScoped<IHealthService, HealthService>();
+        services.AddScoped<IUserService, UserService>();
+        services.AddScoped<ILegalDocumentService, LegalDocumentService>();
         services.AddScoped<IStoryService, StoryService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();

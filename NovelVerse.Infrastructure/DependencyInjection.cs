@@ -1,15 +1,30 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using NovelVerse.Application.Features.Identity.Interfaces;
+using NovelVerse.Infrastructure.Authentication;
+using NovelVerse.Infrastructure.Persistence;
 using NovelVerse.Infrastructure.Queries;
 
 namespace NovelVerse.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IQuery, Query>();
+        var connectionString = configuration.GetConnectionString("NovelVerse")
+            ?? throw new InvalidOperationException("Connection string 'NovelVerse' is required.");
+        services.AddDbContext<NovelVerseDbContext>(options => options.UseNpgsql(connectionString,
+            npgsql => npgsql.MigrationsAssembly(typeof(NovelVerseDbContext).Assembly.FullName)));
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddScoped<IUserQuery, UserQuery>();
+        services.AddScoped<ILegalDocumentQuery, LegalDocumentQuery>();
+        services.AddScoped<IUserLegalAcceptanceQuery, UserLegalAcceptanceQuery>();
+        services.AddScoped<IRefreshTokenQuery, RefreshTokenQuery>();
+        services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
+        services.AddScoped<ITokenService, JwtTokenService>();
 
         return services;
     }
 }
-

@@ -16,3 +16,5 @@ C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\refint\NovelVe
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.pdb
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\ref\NovelVerse.Infrastructure.dll
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.sourcelink.json
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\bin\Debug\net10.0\NovelVerse.Infrastructure.runtimeconfig.json
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.genruntimeconfig.cache
