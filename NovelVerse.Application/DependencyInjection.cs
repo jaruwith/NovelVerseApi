@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using NovelVerse.Application.Features.Story.Interfaces;
 using NovelVerse.Application.Features.Story.Services;
+using NovelVerse.Application.Features.Health.Interfaces;
+using NovelVerse.Application.Features.Health.Services;
 using NovelVerse.Application.Features.Chapter.Interfaces;
 using NovelVerse.Application.Features.Chapter.Services;
 using NovelVerse.Application.Features.Comment.Interfaces;
@@ -24,6 +26,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        services.AddScoped<IHealthService, HealthService>();
         services.AddScoped<IStoryService, StoryService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
@@ -37,4 +40,3 @@ public static class DependencyInjection
         return services;
     }
 }
-

@@ -10,7 +10,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
         "projectName": "NovelVerse.Application",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -361,7 +361,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\NovelVerse.Domain.csproj",
         "projectName": "NovelVerse.Domain",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\NovelVerse.Domain.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Domain\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
@@ -702,7 +702,7 @@
         "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj",
         "projectName": "NovelVerse.Infrastructure",
         "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\NovelVerse.Infrastructure.csproj",
-        "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+        "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
         "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [

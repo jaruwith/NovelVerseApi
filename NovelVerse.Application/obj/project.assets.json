@@ -75,7 +75,7 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\": {},
+    "C:\\Users\\Win11\\.nuget\\packages\\": {},
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
@@ -84,7 +84,7 @@
       "projectUniqueName": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
       "projectName": "NovelVerse.Application",
       "projectPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\NovelVerse.Application.csproj",
-      "packagesPath": "C:\\Users\\CodexSandboxOffline\\.nuget\\packages\\",
+      "packagesPath": "C:\\Users\\Win11\\.nuget\\packages\\",
       "outputPath": "C:\\work\\NovelVerseApi\\NovelVerse.Application\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [

@@ -1,0 +1,6 @@
+{
+  "NovelVerse.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "C:\\work\\NovelVerseApi\\NovelVerse.Api",
+  "NovelVerse.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "C:\\work\\NovelVerseApi\\NovelVerse.Application",
+  "NovelVerse.Domain, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "C:\\work\\NovelVerseApi\\NovelVerse.Domain",
+  "NovelVerse.Infrastructure, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "C:\\work\\NovelVerseApi\\NovelVerse.Infrastructure"
+}

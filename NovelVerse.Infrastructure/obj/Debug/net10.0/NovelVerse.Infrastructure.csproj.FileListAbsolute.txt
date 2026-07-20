@@ -15,3 +15,4 @@ C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Inf
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\refint\NovelVerse.Infrastructure.dll
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.pdb
 C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\ref\NovelVerse.Infrastructure.dll
+C:\work\NovelVerseApi\NovelVerse.Infrastructure\obj\Debug\net10.0\NovelVerse.Infrastructure.sourcelink.json

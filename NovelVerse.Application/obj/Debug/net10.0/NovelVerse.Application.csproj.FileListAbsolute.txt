@@ -13,3 +13,4 @@ C:\work\NovelVerseApi\NovelVerse.Application\obj\Debug\net10.0\NovelVerse.Applic
 C:\work\NovelVerseApi\NovelVerse.Application\obj\Debug\net10.0\refint\NovelVerse.Application.dll
 C:\work\NovelVerseApi\NovelVerse.Application\obj\Debug\net10.0\NovelVerse.Application.pdb
 C:\work\NovelVerseApi\NovelVerse.Application\obj\Debug\net10.0\ref\NovelVerse.Application.dll
+C:\work\NovelVerseApi\NovelVerse.Application\obj\Debug\net10.0\NovelVerse.Application.sourcelink.json
