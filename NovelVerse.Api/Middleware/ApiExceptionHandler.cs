@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Application.Common.Exceptions;
+using NovelVerse.Domain.Exceptions;
 
 namespace NovelVerse.Api.Middleware;
 
@@ -41,6 +42,11 @@ public sealed class ApiExceptionHandler(
                 "Conflict",
                 "conflict",
                 conflict.Message),
+            StoryStateConflictException domainConflict => (
+                StatusCodes.Status409Conflict,
+                "Story state conflict",
+                "story_state_conflict",
+                domainConflict.Message),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred",

@@ -1,5 +1,12 @@
 # NovelVerse API
 
+## Delivery status
+
+- Sprint 1A — Identity Foundation: complete
+- Sprint 2 — Story Module: implemented (creator lifecycle, public discovery, categories, and reusable tags)
+
+See [Sprint 2 Story Module](docs/development/SPRINT_02_STORY_MODULE.md) for endpoints, rules, examples, migrations, and tests.
+
 NovelVerse API is the .NET backend foundation for the NovelVerse platform. The repository currently provides Clean Architecture project boundaries and shared HTTP API conventions; business features are not implemented yet.
 
 ## Technology stack
@@ -34,6 +41,20 @@ Local endpoints for that profile:
 - OpenAPI JSON: `http://localhost:5039/openapi/v1.json`
 - OpenAPI UI: `http://localhost:5039/scalar/v1`
 - Health: `http://localhost:5039/api/v1/health`
+
+Authenticated users can complete or update their creator profile with
+`PUT /api/v1/users/me/profile`:
+
+```json
+{
+  "displayName": "Novel Creator",
+  "creatorSlug": "novel-creator"
+}
+```
+
+The account must be ACTIVE. Creator slugs are globally unique lowercase
+kebab-case values and may be changed only until the user's first story is
+published. Display names remain editable afterward.
 
 The root URL is intentionally unmapped and returns 404. OpenAPI JSON and Scalar UI are exposed only in Development.
 

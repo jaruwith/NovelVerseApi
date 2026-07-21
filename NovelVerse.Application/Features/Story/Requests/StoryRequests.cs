@@ -1,0 +1,39 @@
+using NovelVerse.Domain.Enums;
+
+namespace NovelVerse.Application.Features.Story.Requests;
+
+public sealed record CreateStoryRequest(
+    string Title,
+    string? Slug = null,
+    string? Synopsis = null,
+    string LanguageCode = "th",
+    StoryVisibility Visibility = StoryVisibility.Public,
+    ContentRating ContentRating = ContentRating.General,
+    Guid? CoverMediaAssetId = null,
+    IReadOnlyCollection<Guid>? CategoryIds = null,
+    IReadOnlyCollection<string>? Tags = null);
+
+public sealed record UpdateStoryRequest(
+    string Title,
+    string? Slug,
+    string? Synopsis,
+    string LanguageCode,
+    StoryVisibility Visibility,
+    ContentRating ContentRating,
+    Guid? CoverMediaAssetId,
+    IReadOnlyCollection<Guid>? CategoryIds,
+    IReadOnlyCollection<string>? Tags);
+
+public sealed record CreatorStoryListRequest(
+    StoryStatus? Status = null,
+    int Page = 1,
+    int PageSize = 20);
+
+public sealed record PublicStoryListRequest(
+    string? CategorySlug = null,
+    string? TagSlug = null,
+    string? LanguageCode = null,
+    ContentRating? ContentRating = null,
+    string Sort = "publishedAt",
+    int Page = 1,
+    int PageSize = 20);

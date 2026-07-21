@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
@@ -30,5 +31,35 @@ public sealed class ApiDiscoveryTests : IClassFixture<WebApplicationFactory<Prog
         Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
         Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, root.StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApi_DeclaresJwtBearerForAuthenticatedOperationsOnly()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+
+        var bearer = root.GetProperty("components")
+            .GetProperty("securitySchemes")
+            .GetProperty("Bearer");
+        Assert.Equal("http", bearer.GetProperty("type").GetString());
+        Assert.Equal("bearer", bearer.GetProperty("scheme").GetString());
+        Assert.Equal("JWT", bearer.GetProperty("bearerFormat").GetString());
+
+        var paths = root.GetProperty("paths");
+        AssertBearerRequired(paths.GetProperty("/api/v1/users/me").GetProperty("get"));
+        AssertBearerRequired(paths.GetProperty("/api/v1/users/me/profile").GetProperty("put"));
+        Assert.False(paths.GetProperty("/api/v1/stories").GetProperty("get").TryGetProperty("security", out _));
+        Assert.False(paths.GetProperty("/api/v1/auth/refresh").GetProperty("post").TryGetProperty("security", out _));
+    }
+
+    private static void AssertBearerRequired(JsonElement operation)
+    {
+        var security = operation.GetProperty("security");
+        Assert.Contains(security.EnumerateArray(), requirement =>
+            requirement.TryGetProperty("Bearer", out var scopes) &&
+            scopes.ValueKind == JsonValueKind.Array);
     }
 }

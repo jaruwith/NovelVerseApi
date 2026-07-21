@@ -21,4 +21,11 @@ public sealed class UserProfile
     public Guid? AvatarMediaAssetId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void UpdateCreatorProfile(string displayName, string creatorSlug, DateTimeOffset updatedAt)
+    {
+        DisplayName = displayName;
+        CreatorSlug = creatorSlug;
+        UpdatedAt = updatedAt;
+    }
 }

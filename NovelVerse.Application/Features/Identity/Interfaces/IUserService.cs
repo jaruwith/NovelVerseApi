@@ -9,4 +9,8 @@ public interface IUserService
     Task<TokenResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken);
     Task LogoutAsync(LogoutRequest request, CancellationToken cancellationToken);
     Task<CurrentUserResponse> GetCurrentAsync(Guid userId, CancellationToken cancellationToken);
+    Task<CurrentUserResponse> UpdateProfileAsync(
+        Guid userId,
+        UpdateUserProfileRequest request,
+        CancellationToken cancellationToken);
 }
