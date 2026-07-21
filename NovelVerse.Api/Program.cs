@@ -1,6 +1,7 @@
 using NovelVerse.Application;
 using NovelVerse.Infrastructure;
 using NovelVerse.Api.Extensions;
+using NovelVerse.Api.OpenApi;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,7 +12,11 @@ builder.Services.AddApiFoundation(builder.Configuration, builder.Environment);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer(JwtBearerOpenApiTransformers.AddSecuritySchemeAsync);
+    options.AddOperationTransformer(JwtBearerOpenApiTransformers.AddSecurityRequirementAsync);
+});
 
 var app = builder.Build();
 
@@ -21,7 +26,9 @@ app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options => options
+        .AddPreferredSecuritySchemes([JwtBearerOpenApiTransformers.SchemeId])
+        .EnablePersistentAuthentication());
 }
 
 app.UseHttpsRedirection();

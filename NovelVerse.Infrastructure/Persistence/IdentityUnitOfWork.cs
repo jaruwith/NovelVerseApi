@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NovelVerse.Application.Common.Exceptions;
 using NovelVerse.Application.Features.Identity.Interfaces;
 
 namespace NovelVerse.Infrastructure.Persistence;
@@ -13,6 +16,15 @@ public sealed class IdentityUnitOfWork(NovelVerseDbContext dbContext) : IIdentit
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return result;
+        }
+        catch (DbUpdateException exception) when (
+            exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation
+            })
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new ConflictException("A unique identity or profile value is already in use.");
         }
         catch
         {

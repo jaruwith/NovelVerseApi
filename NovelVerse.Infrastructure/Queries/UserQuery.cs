@@ -18,6 +18,15 @@ public sealed class UserQuery(NovelVerseDbContext dbContext) : IUserQuery
     }
     public Task<User?> FindAsync(Guid userId, CancellationToken ct) => dbContext.Users.SingleOrDefaultAsync(x => x.Id == userId, ct);
     public Task<UserProfile?> FindProfileAsync(Guid userId, CancellationToken ct) => dbContext.UserProfiles.SingleOrDefaultAsync(x => x.UserId == userId, ct);
+    public Task<bool> CreatorSlugExistsAsync(string creatorSlug, Guid exceptUserId, CancellationToken ct) =>
+        dbContext.UserProfiles.AsNoTracking().AnyAsync(
+            profile => profile.CreatorSlug == creatorSlug && profile.UserId != exceptUserId,
+            ct);
+    public Task<bool> HasPublishedStoryAsync(Guid userId, CancellationToken ct) =>
+        dbContext.Stories.AsNoTracking().AnyAsync(
+            story => story.CreatorUserId == userId &&
+                     story.PublishedAt != null,
+            ct);
     public void Add(User user) => dbContext.Users.Add(user);
     public void Add(UserProfile profile) => dbContext.UserProfiles.Add(profile);
     public void Add(SocialIdentity identity) => dbContext.SocialIdentities.Add(identity);

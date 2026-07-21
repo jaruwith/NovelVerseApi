@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NovelVerse.Api.Middleware;
 using NovelVerse.Application.Common.Exceptions;
+using NovelVerse.Domain.Exceptions;
 
 namespace NovelVerse.Api.Tests;
 
@@ -13,6 +14,7 @@ public sealed class ApiExceptionHandlerTests
     {
         { new NotFoundException("Missing."), StatusCodes.Status404NotFound, "not_found" },
         { new ConflictException("Conflict."), StatusCodes.Status409Conflict, "conflict" },
+        { new StoryStateConflictException("Invalid transition."), StatusCodes.Status409Conflict, "story_state_conflict" },
         { new ValidationException("Invalid."), StatusCodes.Status400BadRequest, "validation_error" },
         { new InvalidOperationException("Sensitive internal detail."), StatusCodes.Status500InternalServerError, "internal_server_error" }
     };

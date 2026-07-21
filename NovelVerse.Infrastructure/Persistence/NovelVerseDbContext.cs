@@ -11,6 +11,11 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();
     public DbSet<UserLegalAcceptance> UserLegalAcceptances => Set<UserLegalAcceptance>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Story> Stories => Set<Story>();
+    public DbSet<Category> Categories => Set<Category>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<StoryCategory> StoryCategories => Set<StoryCategory>();
+    public DbSet<StoryTag> StoryTags => Set<StoryTag>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

@@ -1,9 +1,11 @@
 using System.Net.Mail;
+using System.Text.RegularExpressions;
 using NovelVerse.Application.Common.Exceptions;
 using NovelVerse.Application.Features.Identity.Interfaces;
 using NovelVerse.Application.Features.Identity.Requests;
 using NovelVerse.Application.Features.Identity.Responses;
 using NovelVerse.Domain.Entities;
+using NovelVerse.Domain.Enums;
 
 namespace NovelVerse.Application.Features.Identity.Services;
 
@@ -13,6 +15,12 @@ public sealed class UserService(
     ITokenService tokenService,
     IIdentityUnitOfWork unitOfWork) : IUserService
 {
+    private const int MaxDisplayNameLength = 100;
+    private const int MaxCreatorSlugLength = 100;
+    private static readonly Regex CreatorSlugPattern = new(
+        "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     public Task<DevelopmentSignInResponse> DevelopmentSocialSignInAsync(
         DevelopmentSocialSignInRequest request,
         CancellationToken cancellationToken)
@@ -104,6 +112,45 @@ public sealed class UserService(
         return ToCurrentUser(user, profile);
     }
 
+    public Task<CurrentUserResponse> UpdateProfileAsync(
+        Guid userId,
+        UpdateUserProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidateProfile(request);
+        var displayName = request.DisplayName.Trim();
+        var creatorSlug = request.CreatorSlug.Trim();
+
+        return unitOfWork.ExecuteAsync(async ct =>
+        {
+            var user = await userQuery.FindAsync(userId, ct)
+                ?? throw new NotFoundException("The current user was not found.");
+            if (user.Status != UserStatus.Active)
+            {
+                throw new ForbiddenException("An ACTIVE user account is required.");
+            }
+
+            var profile = await userQuery.FindProfileAsync(userId, ct)
+                ?? throw new NotFoundException("The current user profile was not found.");
+            var slugChanged = !string.Equals(
+                profile.CreatorSlug,
+                creatorSlug,
+                StringComparison.Ordinal);
+            if (slugChanged && await userQuery.HasPublishedStoryAsync(userId, ct))
+            {
+                throw new ConflictException(
+                    "Creator slug cannot be changed after the first story is published.");
+            }
+            if (slugChanged && await userQuery.CreatorSlugExistsAsync(creatorSlug, userId, ct))
+            {
+                throw new ConflictException("The supplied creator slug is already in use.");
+            }
+
+            profile.UpdateCreatorProfile(displayName, creatorSlug, DateTimeOffset.UtcNow);
+            return ToCurrentUser(user, profile);
+        }, cancellationToken);
+    }
+
     private static void ValidateDevelopmentSignIn(DevelopmentSocialSignInRequest request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -114,6 +161,30 @@ public sealed class UserService(
         try { _ = new MailAddress(request.Email); }
         catch { errors[nameof(request.Email)] = ["Email must be a valid email address."]; }
         if (errors.Count > 0) throw new ValidationException("Development sign-in input is invalid.", errors);
+    }
+
+    private static void ValidateProfile(UpdateUserProfileRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.DisplayName) ||
+            request.DisplayName.Trim().Length > MaxDisplayNameLength)
+        {
+            errors["displayName"] = ["DisplayName is required and must not exceed 100 characters."];
+        }
+
+        var creatorSlug = request.CreatorSlug?.Trim();
+        if (string.IsNullOrWhiteSpace(creatorSlug) ||
+            creatorSlug.Length > MaxCreatorSlugLength ||
+            !CreatorSlugPattern.IsMatch(creatorSlug))
+        {
+            errors["creatorSlug"] =
+                ["CreatorSlug is required and must be lowercase URL-safe kebab-case with at most 100 characters."];
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ValidationException("User profile input is invalid.", errors);
+        }
     }
 
     private static CurrentUserResponse ToCurrentUser(User user, UserProfile profile) =>
