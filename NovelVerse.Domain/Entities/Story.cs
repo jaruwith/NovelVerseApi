@@ -20,7 +20,9 @@ public sealed class Story
         StoryVisibility visibility,
         ContentRating contentRating,
         Guid? coverMediaAssetId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        StoryType storyType = StoryType.Novel,
+        ReadingMode readingMode = ReadingMode.Vertical)
     {
         Id = id;
         CreatorUserId = creatorUserId;
@@ -31,6 +33,8 @@ public sealed class Story
         Visibility = visibility;
         ContentRating = contentRating;
         CoverMediaAssetId = coverMediaAssetId;
+        StoryType = storyType;
+        ReadingMode = readingMode;
         Status = StoryStatus.Draft;
         CreatedAt = UpdatedAt = now;
     }
@@ -45,6 +49,8 @@ public sealed class Story
     public StoryVisibility Visibility { get; private set; }
     public ContentRating ContentRating { get; private set; }
     public Guid? CoverMediaAssetId { get; private set; }
+    public StoryType StoryType { get; private set; }
+    public ReadingMode ReadingMode { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
@@ -52,6 +58,7 @@ public sealed class Story
     public DateTimeOffset UpdatedAt { get; private set; }
     public ICollection<StoryCategory> StoryCategories { get; private set; } = [];
     public ICollection<StoryTag> StoryTags { get; private set; } = [];
+    public ICollection<Episode> Episodes { get; private set; } = [];
 
     public void Update(
         string title,
@@ -61,7 +68,9 @@ public sealed class Story
         StoryVisibility visibility,
         ContentRating rating,
         Guid? coverMediaAssetId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        StoryType? storyType = null,
+        ReadingMode? readingMode = null)
     {
         EnsureNotDeleted("updated");
         if (Status != StoryStatus.Draft && !string.Equals(slug, Slug, StringComparison.Ordinal))
@@ -76,6 +85,14 @@ public sealed class Story
         Visibility = visibility;
         ContentRating = rating;
         CoverMediaAssetId = coverMediaAssetId;
+        if (storyType.HasValue && storyType.Value != StoryType)
+        {
+            if (Episodes.Count > 0)
+                throw new StoryStateConflictException(
+                    "StoryType cannot be changed after the first episode is created.");
+            StoryType = storyType.Value;
+        }
+        if (readingMode.HasValue) ReadingMode = readingMode.Value;
         UpdatedAt = now;
     }
 

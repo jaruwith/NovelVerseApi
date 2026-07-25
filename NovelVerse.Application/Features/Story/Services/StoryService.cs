@@ -41,7 +41,7 @@ public sealed class StoryService(IStoryQuery query, IStoryUnitOfWork unitOfWork)
             var story = new StoryEntity(
                 Guid.NewGuid(), userId, request.Title.Trim(), slug, TrimOrNull(request.Synopsis),
                 request.LanguageCode, request.Visibility, request.ContentRating,
-                request.CoverMediaAssetId, now);
+                request.CoverMediaAssetId, now, request.StoryType, request.ReadingMode);
             query.Add(story);
             await ReplaceTaxonomy(story, request.CategoryIds ?? [], request.Tags ?? [], now, token);
             return Map(story);
@@ -94,7 +94,8 @@ public sealed class StoryService(IStoryQuery query, IStoryUnitOfWork unitOfWork)
             var now = DateTimeOffset.UtcNow;
             story.Update(
                 request.Title.Trim(), slug, TrimOrNull(request.Synopsis), request.LanguageCode,
-                request.Visibility, request.ContentRating, request.CoverMediaAssetId, now);
+                request.Visibility, request.ContentRating, request.CoverMediaAssetId, now,
+                request.StoryType, request.ReadingMode);
             await ReplaceTaxonomy(
                 story, request.CategoryIds ?? [], request.Tags ?? [], now, token);
             if (story.Status == StoryStatus.Published &&
@@ -387,7 +388,8 @@ public sealed class StoryService(IStoryQuery query, IStoryUnitOfWork unitOfWork)
             story.PublishedAt, story.ArchivedAt, story.CreatedAt, story.UpdatedAt,
             story.StoryCategories.Select(join => MapCategory(join.Category)).ToArray(),
             story.StoryTags.Select(join =>
-                new TagResponse(join.Tag.Id, join.Tag.Name, join.Tag.Slug)).ToArray());
+                new TagResponse(join.Tag.Id, join.Tag.Name, join.Tag.Slug)).ToArray(),
+            story.StoryType, story.ReadingMode);
 
     private static CategoryResponse MapCategory(Category category) =>
         new(category.Id, category.Code, category.Name, category.Slug,

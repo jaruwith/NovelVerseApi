@@ -6,6 +6,7 @@ using NovelVerse.Infrastructure.Authentication;
 using NovelVerse.Infrastructure.Persistence;
 using NovelVerse.Infrastructure.Queries;
 using NovelVerse.Application.Features.Story.Interfaces;
+using NovelVerse.Application.Features.Episode.Interfaces;
 
 namespace NovelVerse.Infrastructure;
 
@@ -27,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<IStoryQuery, StoryQuery>();
         services.AddScoped<IStoryUnitOfWork, StoryUnitOfWork>();
+        services.AddScoped<IEpisodeQuery, EpisodeQuery>();
 
         return services;
     }

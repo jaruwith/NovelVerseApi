@@ -21,6 +21,10 @@ public sealed class StoryConfiguration : IEntityTypeConfiguration<Story>
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Visibility).HasColumnName("visibility").HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.ContentRating).HasColumnName("content_rating").HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.StoryType).HasColumnName("story_type").HasConversion<string>().HasMaxLength(20)
+            .HasDefaultValue(NovelVerse.Domain.Enums.StoryType.Novel);
+        b.Property(x => x.ReadingMode).HasColumnName("reading_mode").HasConversion<string>().HasMaxLength(30)
+            .HasDefaultValue(NovelVerse.Domain.Enums.ReadingMode.Vertical);
         b.Property(x => x.CoverMediaAssetId).HasColumnName("cover_media_asset_id");
         b.Property(x => x.PublishedAt).HasColumnName("published_at").HasColumnType("timestamptz");
         b.Property(x => x.ArchivedAt).HasColumnName("archived_at").HasColumnType("timestamptz");

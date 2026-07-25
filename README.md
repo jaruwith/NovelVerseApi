@@ -1,5 +1,7 @@
 # NovelVerse API
 
+Sprint 3A Story Type and Episode Core is implemented. See the [development guide](docs/development/SPRINT_03A_EPISODE_CORE.md) and [automated API smoke test](docs/testing/SPRINT_03A_API_SMOKE_TEST.md).
+
 ## Delivery status
 
 - Sprint 1A — Identity Foundation: complete

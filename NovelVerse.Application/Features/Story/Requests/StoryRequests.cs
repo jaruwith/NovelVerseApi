@@ -11,7 +11,9 @@ public sealed record CreateStoryRequest(
     ContentRating ContentRating = ContentRating.General,
     Guid? CoverMediaAssetId = null,
     IReadOnlyCollection<Guid>? CategoryIds = null,
-    IReadOnlyCollection<string>? Tags = null);
+    IReadOnlyCollection<string>? Tags = null,
+    StoryType StoryType = StoryType.Novel,
+    ReadingMode ReadingMode = ReadingMode.Vertical);
 
 public sealed record UpdateStoryRequest(
     string Title,
@@ -22,7 +24,9 @@ public sealed record UpdateStoryRequest(
     ContentRating ContentRating,
     Guid? CoverMediaAssetId,
     IReadOnlyCollection<Guid>? CategoryIds,
-    IReadOnlyCollection<string>? Tags);
+    IReadOnlyCollection<string>? Tags,
+    StoryType? StoryType = null,
+    ReadingMode? ReadingMode = null);
 
 public sealed record CreatorStoryListRequest(
     StoryStatus? Status = null,

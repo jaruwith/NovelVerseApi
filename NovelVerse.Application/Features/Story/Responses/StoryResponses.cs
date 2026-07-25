@@ -25,7 +25,9 @@ public record StorySummaryResponse(
     DateTimeOffset? PublishedAt,
     DateTimeOffset? ArchivedAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    StoryType StoryType,
+    ReadingMode ReadingMode);
 
 public sealed record StoryResponse(
     Guid Id,
@@ -42,9 +44,11 @@ public sealed record StoryResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyCollection<CategoryResponse> Categories,
-    IReadOnlyCollection<TagResponse> Tags) : StorySummaryResponse(
+    IReadOnlyCollection<TagResponse> Tags,
+    StoryType StoryType,
+    ReadingMode ReadingMode) : StorySummaryResponse(
         Id, Title, Slug, Synopsis, LanguageCode, Status, Visibility, ContentRating,
-        CoverMediaAssetId, PublishedAt, ArchivedAt, CreatedAt, UpdatedAt);
+        CoverMediaAssetId, PublishedAt, ArchivedAt, CreatedAt, UpdatedAt, StoryType, ReadingMode);
 
 public sealed record PublicStoryResponse(
     Guid Id,
@@ -59,4 +63,6 @@ public sealed record PublicStoryResponse(
     DateTimeOffset PublishedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyCollection<CategoryResponse> Categories,
-    IReadOnlyCollection<TagResponse> Tags);
+    IReadOnlyCollection<TagResponse> Tags,
+    StoryType StoryType,
+    ReadingMode ReadingMode);

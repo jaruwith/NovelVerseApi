@@ -47,6 +47,11 @@ public sealed class ApiExceptionHandler(
                 "Story state conflict",
                 "story_state_conflict",
                 domainConflict.Message),
+            EpisodeStateConflictException episodeConflict => (
+                StatusCodes.Status409Conflict,
+                "Episode state conflict",
+                "episode_state_conflict",
+                episodeConflict.Message),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred",

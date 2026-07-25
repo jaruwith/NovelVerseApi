@@ -16,6 +16,7 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<StoryCategory> StoryCategories => Set<StoryCategory>();
     public DbSet<StoryTag> StoryTags => Set<StoryTag>();
+    public DbSet<Episode> Episodes => Set<Episode>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

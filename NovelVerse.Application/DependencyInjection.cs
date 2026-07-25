@@ -21,6 +21,8 @@ using NovelVerse.Application.Features.Analytics.Interfaces;
 using NovelVerse.Application.Features.Analytics.Services;
 using NovelVerse.Application.Features.Identity.Interfaces;
 using NovelVerse.Application.Features.Identity.Services;
+using NovelVerse.Application.Features.Episode.Interfaces;
+using NovelVerse.Application.Features.Episode.Services;
 
 namespace NovelVerse.Application;
 
@@ -32,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ILegalDocumentService, LegalDocumentService>();
         services.AddScoped<IStoryService, StoryService>();
+        services.AddScoped<IEpisodeService, EpisodeService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<ICreatorService, CreatorService>();
