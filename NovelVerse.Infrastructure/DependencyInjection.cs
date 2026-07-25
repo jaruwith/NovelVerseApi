@@ -7,6 +7,7 @@ using NovelVerse.Infrastructure.Persistence;
 using NovelVerse.Infrastructure.Queries;
 using NovelVerse.Application.Features.Story.Interfaces;
 using NovelVerse.Application.Features.Episode.Interfaces;
+using NovelVerse.Application.Features.NovelContent.Interfaces;
 
 namespace NovelVerse.Infrastructure;
 
@@ -29,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IStoryQuery, StoryQuery>();
         services.AddScoped<IStoryUnitOfWork, StoryUnitOfWork>();
         services.AddScoped<IEpisodeQuery, EpisodeQuery>();
+        services.AddScoped<INovelContentQuery, NovelContentQuery>();
 
         return services;
     }

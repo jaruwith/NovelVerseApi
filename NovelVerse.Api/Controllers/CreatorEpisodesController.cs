@@ -6,12 +6,17 @@ using NovelVerse.Application.Common.Pagination;
 using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.Episode.Requests;
 using NovelVerse.Application.Features.Episode.Responses;
+using NovelVerse.Application.Features.NovelContent.Interfaces;
+using NovelVerse.Application.Features.NovelContent.Requests;
+using NovelVerse.Application.Features.NovelContent.Responses;
 
 namespace NovelVerse.Api.Controllers;
 
 [ApiController, Authorize]
 [Route(ApiRoutes.Base + "/creator/stories/{storyId:guid}/episodes")]
-public sealed class CreatorEpisodesController(IEpisodeService service) : ControllerBase
+public sealed class CreatorEpisodesController(
+    IEpisodeService service,
+    INovelContentService contentService) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<CreatorEpisodeResponse>> Create(Guid storyId, CreateEpisodeRequest request, CancellationToken ct)
@@ -36,6 +41,14 @@ public sealed class CreatorEpisodesController(IEpisodeService service) : Control
     public async Task<ActionResult<CreatorEpisodeResponse>> Restore(Guid storyId, Guid episodeId, CancellationToken ct) => Ok(await service.RestoreAsync(User.GetUserId(), storyId, episodeId, ct));
     [HttpPost("reorder")]
     public async Task<ActionResult<IReadOnlyCollection<CreatorEpisodeResponse>>> Reorder(Guid storyId, ReorderEpisodesRequest request, CancellationToken ct) => Ok(await service.ReorderAsync(User.GetUserId(), storyId, request, ct));
+    [HttpGet("{episodeId:guid}/content")]
+    public async Task<ActionResult<NovelContentResponse>> GetContent(
+        Guid storyId, Guid episodeId, CancellationToken ct) =>
+        Ok(await contentService.GetCreatorAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPut("{episodeId:guid}/content")]
+    public async Task<ActionResult<NovelContentResponse>> ReplaceContent(
+        Guid storyId, Guid episodeId, ReplaceNovelContentRequest request, CancellationToken ct) =>
+        Ok(await contentService.ReplaceAsync(User.GetUserId(), storyId, episodeId, request, ct));
     [HttpDelete("{episodeId:guid}")]
     public async Task<IActionResult> Delete(Guid storyId, Guid episodeId, CancellationToken ct) { await service.DeleteAsync(User.GetUserId(), storyId, episodeId, ct); return NoContent(); }
 }
