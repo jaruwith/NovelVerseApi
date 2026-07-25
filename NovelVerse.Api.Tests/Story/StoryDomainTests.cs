@@ -66,6 +66,22 @@ public sealed class StoryDomainTests
         Assert.Throws<StoryStateConflictException>(() => draft.Restore(Now));
     }
 
+    [Fact]
+    public void StoryTypeLocksAfterFirstEpisodeEvenIfEpisodeIsDeleted()
+    {
+        var story = CreateStory();
+        var episode = new NovelVerse.Domain.Entities.Episode(
+            Guid.NewGuid(), story.Id, "Episode", "episode", 1, 1,
+            EpisodeVisibility.Public, null, Now);
+        episode.Delete(Now);
+        story.Episodes.Add(episode);
+
+        Assert.Throws<StoryStateConflictException>(() => story.Update(
+            story.Title, story.Slug, story.Synopsis, story.LanguageCode, story.Visibility,
+            story.ContentRating, story.CoverMediaAssetId, Now, StoryType.Comic,
+            ReadingMode.RightToLeft));
+    }
+
     private static NovelVerse.Domain.Entities.Story CreateStory() =>
         new(Guid.NewGuid(), Guid.NewGuid(), "Title", "story-slug", null, "th",
             StoryVisibility.Public, ContentRating.General, null, Now);

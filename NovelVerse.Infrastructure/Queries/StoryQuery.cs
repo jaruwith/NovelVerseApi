@@ -30,6 +30,7 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             .ThenInclude(join => join.Category)
             .Include(story => story.StoryTags)
             .ThenInclude(join => join.Tag)
+            .Include(story => story.Episodes)
             .SingleOrDefaultAsync(
                 story => story.Id == storyId &&
                          story.CreatorUserId == userId &&
@@ -90,7 +91,8 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             .Select(story => new StorySummaryResponse(
                 story.Id, story.Title, story.Slug, story.Synopsis, story.LanguageCode,
                 story.Status, story.Visibility, story.ContentRating, story.CoverMediaAssetId,
-                story.PublishedAt, story.ArchivedAt, story.CreatedAt, story.UpdatedAt))
+                story.PublishedAt, story.ArchivedAt, story.CreatedAt, story.UpdatedAt,
+                story.StoryType, story.ReadingMode))
             .ToArrayAsync(ct);
 
         return (items, total);
@@ -186,5 +188,7 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             story.StoryTags
                 .OrderBy(join => join.Tag.Name)
                 .Select(join => new TagResponse(join.Tag.Id, join.Tag.Name, join.Tag.Slug))
-                .ToArray()));
+                .ToArray(),
+            story.StoryType,
+            story.ReadingMode));
 }

@@ -1,0 +1,41 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using NovelVerse.Api.Configuration;
+using NovelVerse.Api.Extensions;
+using NovelVerse.Application.Common.Pagination;
+using NovelVerse.Application.Features.Episode.Interfaces;
+using NovelVerse.Application.Features.Episode.Requests;
+using NovelVerse.Application.Features.Episode.Responses;
+
+namespace NovelVerse.Api.Controllers;
+
+[ApiController, Authorize]
+[Route(ApiRoutes.Base + "/creator/stories/{storyId:guid}/episodes")]
+public sealed class CreatorEpisodesController(IEpisodeService service) : ControllerBase
+{
+    [HttpPost]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Create(Guid storyId, CreateEpisodeRequest request, CancellationToken ct)
+    {
+        var result = await service.CreateAsync(User.GetUserId(), storyId, request, ct);
+        return CreatedAtAction(nameof(Get), new { storyId, episodeId = result.Id }, result);
+    }
+    [HttpGet]
+    public async Task<ActionResult<PagedResponse<CreatorEpisodeResponse>>> List(Guid storyId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
+        Ok(await service.CreatorListAsync(User.GetUserId(), storyId, page, pageSize, ct));
+    [HttpGet("{episodeId:guid}")]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Get(Guid storyId, Guid episodeId, CancellationToken ct) =>
+        Ok(await service.CreatorDetailAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPut("{episodeId:guid}")]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Update(Guid storyId, Guid episodeId, UpdateEpisodeRequest request, CancellationToken ct) =>
+        Ok(await service.UpdateAsync(User.GetUserId(), storyId, episodeId, request, ct));
+    [HttpPost("{episodeId:guid}/publish")]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Publish(Guid storyId, Guid episodeId, CancellationToken ct) => Ok(await service.PublishAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPost("{episodeId:guid}/archive")]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Archive(Guid storyId, Guid episodeId, CancellationToken ct) => Ok(await service.ArchiveAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPost("{episodeId:guid}/restore")]
+    public async Task<ActionResult<CreatorEpisodeResponse>> Restore(Guid storyId, Guid episodeId, CancellationToken ct) => Ok(await service.RestoreAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPost("reorder")]
+    public async Task<ActionResult<IReadOnlyCollection<CreatorEpisodeResponse>>> Reorder(Guid storyId, ReorderEpisodesRequest request, CancellationToken ct) => Ok(await service.ReorderAsync(User.GetUserId(), storyId, request, ct));
+    [HttpDelete("{episodeId:guid}")]
+    public async Task<IActionResult> Delete(Guid storyId, Guid episodeId, CancellationToken ct) { await service.DeleteAsync(User.GetUserId(), storyId, episodeId, ct); return NoContent(); }
+}
