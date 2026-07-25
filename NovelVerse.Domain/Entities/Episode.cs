@@ -32,6 +32,8 @@ public sealed class Episode
     public DateTimeOffset? DeletedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public int WordCount { get; private set; }
+    public ICollection<EpisodeContentBlock> ContentBlocks { get; private set; } = [];
 
     public void Update(string title, string slug, int episodeNumber, int sortOrder,
         EpisodeVisibility visibility, string? synopsis, DateTimeOffset now)
@@ -53,9 +55,23 @@ public sealed class Episode
     }
 
     public void Publish(DateTimeOffset now)
+        => Publish(now, false, false);
+
+    public void Publish(DateTimeOffset now, bool novelContentRequired, bool hasTextContent)
     {
         EnsureTransition(EpisodeStatus.Draft, "published");
+        if (novelContentRequired && !hasTextContent)
+            throw new EpisodeStateConflictException(
+                "A NOVEL episode requires at least one non-empty TEXT block before publishing.");
         Status = EpisodeStatus.Published; PublishedAt ??= now; ArchivedAt = null; UpdatedAt = now;
+    }
+
+    public void SetWordCount(int wordCount, DateTimeOffset now)
+    {
+        EnsureNotDeleted("updated");
+        if (wordCount < 0) throw new ArgumentOutOfRangeException(nameof(wordCount));
+        WordCount = wordCount;
+        UpdatedAt = now;
     }
 
     public void Archive(DateTimeOffset now)

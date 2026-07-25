@@ -254,6 +254,12 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("visibility");
 
+                    b.Property<int>("WordCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("word_count");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PublishedAt");
@@ -277,6 +283,54 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.HasIndex("StoryId", "Status", "Visibility", "SortOrder");
 
                     b.ToTable("episodes", (string)null);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.EpisodeContentBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BlockType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("block_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EpisodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("episode_id");
+
+                    b.Property<Guid?>("MediaAssetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_asset_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("TextContent")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("text_content");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpisodeId");
+
+                    b.HasIndex("EpisodeId", "SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("episode_content_blocks", (string)null);
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.LegalDocument", b =>
@@ -803,6 +857,17 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.Navigation("Story");
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.EpisodeContentBlock", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.Episode", "Episode")
+                        .WithMany("ContentBlocks")
+                        .HasForeignKey("EpisodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Episode");
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.RefreshToken", b =>
                 {
                     b.HasOne("NovelVerse.Domain.Entities.User", null)
@@ -890,6 +955,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasForeignKey("NovelVerse.Domain.Entities.UserProfile", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Episode", b =>
+                {
+                    b.Navigation("ContentBlocks");
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.Story", b =>

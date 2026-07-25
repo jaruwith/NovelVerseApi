@@ -2,6 +2,8 @@
 
 Sprint 3A Story Type and Episode Core is implemented. See the [development guide](docs/development/SPRINT_03A_EPISODE_CORE.md) and [automated API smoke test](docs/testing/SPRINT_03A_API_SMOKE_TEST.md).
 
+Sprint 3B Novel Content Blocks is implemented. See the [content-block guide](docs/development/SPRINT_03B_NOVEL_CONTENT_BLOCKS.md) and [automated Sprint 3B smoke test](docs/testing/SPRINT_03B_API_SMOKE_TEST.md).
+
 ## Delivery status
 
 - Sprint 1A — Identity Foundation: complete

@@ -25,6 +25,7 @@ public sealed class EpisodeConfiguration : IEntityTypeConfiguration<Episode>
         b.Property(x => x.DeletedAt).HasColumnName("deleted_at").HasColumnType("timestamptz");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
+        b.Property(x => x.WordCount).HasColumnName("word_count").HasDefaultValue(0);
         b.HasIndex(x => new { x.StoryId, x.Slug }).IsUnique().HasFilter("deleted_at IS NULL");
         b.HasIndex(x => new { x.StoryId, x.EpisodeNumber }).IsUnique().HasFilter("deleted_at IS NULL");
         b.HasIndex(x => x.StoryId);

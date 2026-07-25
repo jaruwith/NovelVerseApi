@@ -73,7 +73,11 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
         }, ct);
     }
 
-    public Task<CreatorEpisodeResponse> PublishAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Publish(DateTimeOffset.UtcNow), ct);
+    public Task<CreatorEpisodeResponse> PublishAsync(Guid u, Guid s, Guid e, CancellationToken ct) =>
+        Transition(u, s, e, x => x.Publish(DateTimeOffset.UtcNow,
+            x.Story.StoryType == StoryType.Novel,
+            x.ContentBlocks.Any(block => block.BlockType == EpisodeContentBlockType.Text &&
+                                         !string.IsNullOrWhiteSpace(block.TextContent))), ct);
     public Task<CreatorEpisodeResponse> ArchiveAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Archive(DateTimeOffset.UtcNow), ct);
     public Task<CreatorEpisodeResponse> RestoreAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Restore(DateTimeOffset.UtcNow), ct);
 
@@ -139,6 +143,6 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
     }
     private static ValidationException Field(string key, string message) => new("Episode input is invalid.", new Dictionary<string, string[]> { [key] = [message] });
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private static CreatorEpisodeResponse Map(Domain.Entities.Episode e) => new(e.Id, e.StoryId, e.Title, e.Slug, e.EpisodeNumber, e.SortOrder, e.Status, e.Visibility, e.Synopsis, e.PublishedAt, e.ArchivedAt, e.CreatedAt, e.UpdatedAt);
-    private static PublicEpisodeResponse MapPublic(Domain.Entities.Episode e) => new(e.Id, e.Title, e.Slug, e.EpisodeNumber, e.SortOrder, e.Visibility, e.Synopsis, e.PublishedAt!.Value, e.UpdatedAt);
+    private static CreatorEpisodeResponse Map(Domain.Entities.Episode e) => new(e.Id, e.StoryId, e.Title, e.Slug, e.EpisodeNumber, e.SortOrder, e.Status, e.Visibility, e.Synopsis, e.PublishedAt, e.ArchivedAt, e.CreatedAt, e.UpdatedAt, e.WordCount);
+    private static PublicEpisodeResponse MapPublic(Domain.Entities.Episode e) => new(e.Id, e.Title, e.Slug, e.EpisodeNumber, e.SortOrder, e.Visibility, e.Synopsis, e.PublishedAt!.Value, e.UpdatedAt, e.WordCount);
 }
