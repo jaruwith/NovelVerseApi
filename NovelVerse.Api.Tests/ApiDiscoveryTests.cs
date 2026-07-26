@@ -52,6 +52,9 @@ public sealed class ApiDiscoveryTests : IClassFixture<WebApplicationFactory<Prog
         AssertBearerRequired(paths.GetProperty("/api/v1/users/me").GetProperty("get"));
         AssertBearerRequired(paths.GetProperty("/api/v1/users/me/profile").GetProperty("put"));
         Assert.False(paths.GetProperty("/api/v1/stories").GetProperty("get").TryGetProperty("security", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/stories/{creatorSlug}/{storySlug}", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/stories/{creatorSlug}/{storySlug}/episodes", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/categories", out _));
         Assert.False(paths.GetProperty("/api/v1/auth/refresh").GetProperty("post").TryGetProperty("security", out _));
     }
 
