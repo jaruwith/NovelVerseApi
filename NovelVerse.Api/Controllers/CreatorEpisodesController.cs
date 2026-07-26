@@ -9,6 +9,12 @@ using NovelVerse.Application.Features.Episode.Responses;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Requests;
 using NovelVerse.Application.Features.NovelContent.Responses;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.ComicPages.Requests;
+using NovelVerse.Application.Features.ComicPages.Responses;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Requests;
+using NovelVerse.Application.Features.VideoContent.Responses;
 
 namespace NovelVerse.Api.Controllers;
 
@@ -16,7 +22,9 @@ namespace NovelVerse.Api.Controllers;
 [Route(ApiRoutes.Base + "/creator/stories/{storyId:guid}/episodes")]
 public sealed class CreatorEpisodesController(
     IEpisodeService service,
-    INovelContentService contentService) : ControllerBase
+    INovelContentService contentService,
+    IComicPageService comicPages,
+    IVideoContentService videoContent) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<CreatorEpisodeResponse>> Create(Guid storyId, CreateEpisodeRequest request, CancellationToken ct)
@@ -49,6 +57,21 @@ public sealed class CreatorEpisodesController(
     public async Task<ActionResult<NovelContentResponse>> ReplaceContent(
         Guid storyId, Guid episodeId, ReplaceNovelContentRequest request, CancellationToken ct) =>
         Ok(await contentService.ReplaceAsync(User.GetUserId(), storyId, episodeId, request, ct));
+    [HttpGet("{episodeId:guid}/comic-pages")]
+    public async Task<ActionResult<ComicPagesResponse>> GetComicPages(Guid storyId, Guid episodeId, CancellationToken ct) =>
+        Ok(await comicPages.GetCreatorAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPut("{episodeId:guid}/comic-pages")]
+    public async Task<ActionResult<ComicPagesResponse>> ReplaceComicPages(Guid storyId, Guid episodeId,
+        ReplaceComicPagesRequest request, CancellationToken ct) =>
+        Ok(await comicPages.ReplaceAsync(User.GetUserId(), storyId, episodeId, request, ct));
+    [HttpGet("{episodeId:guid}/video-content")]
+    public async Task<ActionResult<VideoContentResponse?>> GetVideoContent(
+        Guid storyId, Guid episodeId, CancellationToken ct) =>
+        Ok(await videoContent.GetCreatorAsync(User.GetUserId(), storyId, episodeId, ct));
+    [HttpPut("{episodeId:guid}/video-content")]
+    public async Task<ActionResult<VideoContentResponse>> ReplaceVideoContent(
+        Guid storyId, Guid episodeId, ReplaceVideoContentRequest request, CancellationToken ct) =>
+        Ok(await videoContent.ReplaceAsync(User.GetUserId(), storyId, episodeId, request, ct));
     [HttpDelete("{episodeId:guid}")]
     public async Task<IActionResult> Delete(Guid storyId, Guid episodeId, CancellationToken ct) { await service.DeleteAsync(User.GetUserId(), storyId, episodeId, ct); return NoContent(); }
 }

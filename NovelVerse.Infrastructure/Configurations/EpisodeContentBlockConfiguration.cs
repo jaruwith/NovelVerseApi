@@ -18,6 +18,9 @@ public sealed class EpisodeContentBlockConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.SortOrder).HasColumnName("sort_order");
         b.Property(x => x.TextContent).HasColumnName("text_content").HasMaxLength(20_000);
         b.Property(x => x.MediaAssetId).HasColumnName("media_asset_id");
+        b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.MediaAssetId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.MediaAssetId);
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
         b.HasIndex(x => x.EpisodeId);

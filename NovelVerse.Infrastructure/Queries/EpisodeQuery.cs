@@ -18,7 +18,8 @@ public sealed class EpisodeQuery(NovelVerseDbContext db) : IEpisodeQuery
         db.Stories.Include(x => x.Episodes).SingleOrDefaultAsync(x =>
             x.Id == storyId && x.CreatorUserId == userId && x.DeletedAt == null, ct);
     public Task<Episode?> FindOwnedAsync(Guid userId, Guid storyId, Guid episodeId, CancellationToken ct) =>
-        db.Episodes.Include(x => x.Story).Include(x => x.ContentBlocks)
+        db.Episodes.Include(x => x.Story).Include(x => x.ContentBlocks).Include(x => x.ComicPages)
+            .Include(x => x.VideoContent)
             .SingleOrDefaultAsync(x => x.Id == episodeId && x.StoryId == storyId &&
             x.DeletedAt == null && x.Story.CreatorUserId == userId && x.Story.DeletedAt == null, ct);
     public Task<bool> SlugExistsAsync(Guid storyId, string slug, Guid? exceptId, CancellationToken ct) =>

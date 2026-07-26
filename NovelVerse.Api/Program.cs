@@ -33,6 +33,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
+
 app.UseAuthentication();
 app.UseAuthorization();
 

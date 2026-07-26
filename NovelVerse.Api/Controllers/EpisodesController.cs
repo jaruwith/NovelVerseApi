@@ -5,6 +5,10 @@ using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.Episode.Responses;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Responses;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.ComicPages.Responses;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Responses;
 
 namespace NovelVerse.Api.Controllers;
 
@@ -12,7 +16,9 @@ namespace NovelVerse.Api.Controllers;
 [Route(ApiRoutes.Base + "/stories/{creatorSlug}/{storySlug}/episodes")]
 public sealed class EpisodesController(
     IEpisodeService service,
-    INovelContentService contentService) : ControllerBase
+    INovelContentService contentService,
+    IComicPageService comicPages,
+    IVideoContentService videoContent) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PagedResponse<PublicEpisodeResponse>>> List(string creatorSlug, string storySlug,
@@ -25,4 +31,12 @@ public sealed class EpisodesController(
     public async Task<ActionResult<NovelContentResponse>> GetContent(
         string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
         Ok(await contentService.GetPublicAsync(creatorSlug, storySlug, episodeSlug, ct));
+    [HttpGet("{episodeSlug}/comic-pages")]
+    public async Task<ActionResult<ComicPagesResponse>> GetComicPages(
+        string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
+        Ok(await comicPages.GetPublicAsync(creatorSlug, storySlug, episodeSlug, ct));
+    [HttpGet("{episodeSlug}/video-content")]
+    public async Task<ActionResult<VideoContentResponse>> GetVideoContent(
+        string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
+        Ok(await videoContent.GetPublicAsync(creatorSlug, storySlug, episodeSlug, ct));
 }

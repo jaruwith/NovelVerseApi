@@ -77,7 +77,11 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
         Transition(u, s, e, x => x.Publish(DateTimeOffset.UtcNow,
             x.Story.StoryType == StoryType.Novel,
             x.ContentBlocks.Any(block => block.BlockType == EpisodeContentBlockType.Text &&
-                                         !string.IsNullOrWhiteSpace(block.TextContent))), ct);
+                                         !string.IsNullOrWhiteSpace(block.TextContent)),
+            x.Story.StoryType == StoryType.Comic,
+            x.ComicPages.Count > 0,
+            x.Story.StoryType == StoryType.Video,
+            x.VideoContent is not null), ct);
     public Task<CreatorEpisodeResponse> ArchiveAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Archive(DateTimeOffset.UtcNow), ct);
     public Task<CreatorEpisodeResponse> RestoreAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Restore(DateTimeOffset.UtcNow), ct);
 

@@ -8,6 +8,8 @@ using NovelVerse.Api.Configuration;
 using NovelVerse.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Api.Middleware;
+using Microsoft.AspNetCore.Http.Features;
+using NovelVerse.Application.Features.Media;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -24,11 +26,30 @@ public static class ServiceCollectionExtensions
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
             });
         services.Configure<MvcOptions>(_ => { });
+        var media = configuration.GetSection(MediaStorageOptions.SectionName)
+            .Get<MediaStorageOptions>() ?? new MediaStorageOptions();
+        services.Configure<FormOptions>(options =>
+            options.MultipartBodyLengthLimit = media.MaxFileSizeBytes + 500_000);
         services.AddControllers().ConfigureApplicationPartManager(manager =>
             manager.FeatureProviders.Add(new DevelopmentOnlyControllerFeatureProvider(environment.IsDevelopment())));
 
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
+        var cors = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
+        if (cors.AllowedOrigins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            throw new InvalidOperationException("Cors:AllowedOrigins must contain only absolute HTTP or HTTPS origins.");
+        }
+        services.AddCors(options => options.AddPolicy(CorsOptions.LocalFrontendPolicy, policy =>
+        {
+            if (cors.AllowedOrigins.Length > 0)
+            {
+                policy.WithOrigins(cors.AllowedOrigins)
+                    .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                    .WithHeaders("Authorization", "Content-Type", "Accept");
+            }
+        }));
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
             ?? throw new InvalidOperationException("JWT configuration is required.");
         if (jwt.SigningKey.Length < 32) throw new InvalidOperationException("JWT signing key must contain at least 32 characters.");

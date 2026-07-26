@@ -8,6 +8,11 @@ using NovelVerse.Infrastructure.Queries;
 using NovelVerse.Application.Features.Story.Interfaces;
 using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
+using NovelVerse.Application.Features.Media;
+using NovelVerse.Application.Features.Media.Interfaces;
+using NovelVerse.Infrastructure.Storage;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
 
 namespace NovelVerse.Infrastructure;
 
@@ -31,6 +36,13 @@ public static class DependencyInjection
         services.AddScoped<IStoryUnitOfWork, StoryUnitOfWork>();
         services.AddScoped<IEpisodeQuery, EpisodeQuery>();
         services.AddScoped<INovelContentQuery, NovelContentQuery>();
+        services.Configure<MediaStorageOptions>(configuration.GetSection(MediaStorageOptions.SectionName));
+        services.AddScoped<IMediaAssetQuery, MediaAssetQuery>();
+        services.AddScoped<IMediaAssetUnitOfWork, MediaAssetUnitOfWork>();
+        services.AddSingleton<IMediaStorage, LocalMediaStorage>();
+        services.AddSingleton<IImageInspector, ImageSharpInspector>();
+        services.AddScoped<IComicPageQuery, ComicPageQuery>();
+        services.AddScoped<IVideoContentQuery, VideoContentQuery>();
 
         return services;
     }

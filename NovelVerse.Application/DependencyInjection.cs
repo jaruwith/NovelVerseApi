@@ -25,6 +25,12 @@ using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.Episode.Services;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Services;
+using NovelVerse.Application.Features.Media.Interfaces;
+using NovelVerse.Application.Features.Media.Services;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.ComicPages.Services;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Services;
 
 namespace NovelVerse.Application;
 
@@ -38,6 +44,9 @@ public static class DependencyInjection
         services.AddScoped<IStoryService, StoryService>();
         services.AddScoped<IEpisodeService, EpisodeService>();
         services.AddScoped<INovelContentService, NovelContentService>();
+        services.AddScoped<IMediaAssetService, MediaAssetService>();
+        services.AddScoped<IComicPageService, ComicPageService>();
+        services.AddScoped<IVideoContentService, VideoContentService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<ICreatorService, CreatorService>();

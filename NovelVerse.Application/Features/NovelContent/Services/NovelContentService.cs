@@ -6,11 +6,13 @@ using NovelVerse.Application.Features.Story.Interfaces;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
 using NovelVerse.Domain.Rules;
+using NovelVerse.Application.Features.Media.Interfaces;
 using EpisodeEntity = NovelVerse.Domain.Entities.Episode;
 
 namespace NovelVerse.Application.Features.NovelContent.Services;
 
-public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWork unitOfWork)
+public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWork unitOfWork,
+    IMediaAssetQuery mediaAssets)
     : INovelContentService
 {
     public Task<NovelContentResponse> ReplaceAsync(Guid userId, Guid storyId, Guid episodeId,
@@ -22,6 +24,16 @@ public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWo
             await RequireCreator(userId, token);
             var episode = await Owned(userId, storyId, episodeId, token);
             EnsureNovel(episode);
+            var requestedMediaIds = request.Blocks!.Where(x => x.Type == EpisodeContentBlockType.Image)
+                .Select(x => x.MediaAssetId!.Value).Distinct().ToArray();
+            var availableMedia = await mediaAssets.FindActiveAsync(requestedMediaIds, token);
+            foreach (var id in requestedMediaIds)
+            {
+                if (!availableMedia.TryGetValue(id, out var asset) ||
+                    asset.OwnerUserId != userId ||
+                    asset.Purpose != MediaAssetPurpose.NovelContent)
+                    throw Field("blocks", "IMAGE requires an ACTIVE NOVEL_CONTENT media asset owned by the story creator.");
+            }
             var now = DateTimeOffset.UtcNow;
             var blocks = request.Blocks!.Select((block, index) =>
                 new EpisodeContentBlock(Guid.NewGuid(), episode.Id, block.Type, index + 1,
@@ -31,7 +43,7 @@ public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWo
             query.AddRange(blocks);
             episode.SetWordCount(blocks.Where(x => x.BlockType == EpisodeContentBlockType.Text)
                 .Sum(x => DeterministicWordCounter.Count(x.TextContent!)), now);
-            return Map(episode);
+            return Map(episode, availableMedia);
         }, ct);
     }
 
@@ -41,7 +53,7 @@ public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWo
         await RequireCreator(userId, ct);
         var episode = await Owned(userId, storyId, episodeId, ct);
         EnsureNovel(episode);
-        return Map(episode);
+        return await MapWithMedia(episode, ct);
     }
 
     public async Task<NovelContentResponse> GetPublicAsync(string creatorSlug, string storySlug,
@@ -50,7 +62,7 @@ public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWo
         var episode = await query.FindPublicAsync(creatorSlug, storySlug, episodeSlug, ct) ??
             throw new NotFoundException("Episode content was not found.");
         EnsureNovel(episode);
-        return Map(episode);
+        return await MapWithMedia(episode, ct);
     }
 
     private async Task RequireCreator(Guid userId, CancellationToken ct)
@@ -117,8 +129,23 @@ public sealed class NovelContentService(INovelContentQuery query, IStoryUnitOfWo
     private static ValidationException Field(string key, string message) =>
         new("Novel content is invalid.", new Dictionary<string, string[]> { [key] = [message] });
 
-    private static NovelContentResponse Map(EpisodeEntity episode) =>
+    private async Task<NovelContentResponse> MapWithMedia(EpisodeEntity episode, CancellationToken ct)
+    {
+        var media = await mediaAssets.FindActiveAsync(episode.ContentBlocks
+            .Where(x => x.MediaAssetId.HasValue).Select(x => x.MediaAssetId!.Value), ct);
+        return Map(episode, media);
+    }
+
+    private static NovelContentResponse Map(EpisodeEntity episode,
+        IReadOnlyDictionary<Guid, MediaAsset>? media = null) =>
         new(episode.Id, episode.WordCount, episode.ContentBlocks.OrderBy(x => x.SortOrder)
-            .Select(x => new NovelContentBlockResponse(x.Id, x.BlockType, x.SortOrder,
-                x.TextContent, x.MediaAssetId, x.CreatedAt, x.UpdatedAt)).ToArray());
+            .Select(x =>
+            {
+                var asset = x.MediaAssetId.HasValue && media?.TryGetValue(x.MediaAssetId.Value, out var found) == true
+                    ? found : null;
+                return new NovelContentBlockResponse(x.Id, x.BlockType, x.SortOrder,
+                    x.TextContent, x.MediaAssetId, x.CreatedAt, x.UpdatedAt,
+                    asset is null ? null : $"/api/v1/media-assets/{asset.Id}/content",
+                    asset?.Width, asset?.Height, asset?.MimeType);
+            }).ToArray());
 }

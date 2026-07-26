@@ -1,3 +1,4 @@
 .vs/
 **/bin/
 **/obj/
+NovelVerse.Api/App_Data/media/

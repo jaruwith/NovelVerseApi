@@ -34,6 +34,8 @@ public sealed class Episode
     public DateTimeOffset UpdatedAt { get; private set; }
     public int WordCount { get; private set; }
     public ICollection<EpisodeContentBlock> ContentBlocks { get; private set; } = [];
+    public ICollection<ComicPage> ComicPages { get; private set; } = [];
+    public VideoContent? VideoContent { get; private set; }
 
     public void Update(string title, string slug, int episodeNumber, int sortOrder,
         EpisodeVisibility visibility, string? synopsis, DateTimeOffset now)
@@ -57,12 +59,20 @@ public sealed class Episode
     public void Publish(DateTimeOffset now)
         => Publish(now, false, false);
 
-    public void Publish(DateTimeOffset now, bool novelContentRequired, bool hasTextContent)
+    public void Publish(DateTimeOffset now, bool novelContentRequired, bool hasTextContent,
+        bool comicPagesRequired = false, bool hasComicPages = false,
+        bool videoContentRequired = false, bool hasVideoContent = false)
     {
         EnsureTransition(EpisodeStatus.Draft, "published");
         if (novelContentRequired && !hasTextContent)
             throw new EpisodeStateConflictException(
                 "A NOVEL episode requires at least one non-empty TEXT block before publishing.");
+        if (comicPagesRequired && !hasComicPages)
+            throw new EpisodeStateConflictException(
+                "A COMIC episode requires at least one page before publishing.");
+        if (videoContentRequired && !hasVideoContent)
+            throw new EpisodeStateConflictException(
+                "A VIDEO episode requires saved video content before publishing.");
         Status = EpisodeStatus.Published; PublishedAt ??= now; ArchivedAt = null; UpdatedAt = now;
     }
 

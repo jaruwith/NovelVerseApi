@@ -18,6 +18,9 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<StoryTag> StoryTags => Set<StoryTag>();
     public DbSet<Episode> Episodes => Set<Episode>();
     public DbSet<EpisodeContentBlock> EpisodeContentBlocks => Set<EpisodeContentBlock>();
+    public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
+    public DbSet<ComicPage> ComicPages => Set<ComicPage>();
+    public DbSet<VideoContent> VideoContents => Set<VideoContent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);
