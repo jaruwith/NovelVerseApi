@@ -103,16 +103,21 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
         string? tagSlug,
         string? languageCode,
         ContentRating? rating,
+        StoryType? storyType,
         bool updatedSort,
         int page,
         int pageSize,
         CancellationToken ct)
     {
-        var query = PublicStories(categorySlug, tagSlug, languageCode, rating);
+        var query = PublicStories(categorySlug, tagSlug, languageCode, rating, storyType);
         var total = await query.LongCountAsync(ct);
         query = updatedSort
             ? query.OrderByDescending(story => story.UpdatedAt)
-            : query.OrderByDescending(story => story.PublishedAt);
+                .ThenByDescending(story => story.PublishedAt)
+                .ThenBy(story => story.Id)
+            : query.OrderByDescending(story => story.PublishedAt)
+                .ThenByDescending(story => story.UpdatedAt)
+                .ThenBy(story => story.Id);
 
         var items = await ProjectPublic(query.Skip((page - 1) * pageSize).Take(pageSize))
             .AsSplitQuery()
@@ -137,7 +142,8 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
         string? categorySlug,
         string? tagSlug,
         string? languageCode,
-        ContentRating? rating)
+        ContentRating? rating,
+        StoryType? storyType)
     {
         var query = db.Stories.AsNoTracking().Where(story =>
             story.Status == StoryStatus.Published &&
@@ -160,6 +166,10 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
         {
             query = query.Where(story => story.ContentRating == rating);
         }
+        if (storyType.HasValue)
+        {
+            query = query.Where(story => story.StoryType == storyType);
+        }
         return query;
     }
 
@@ -170,6 +180,10 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
                 .Where(profile => profile.UserId == story.CreatorUserId)
                 .Select(profile => profile.CreatorSlug!)
                 .Single(),
+            db.UserProfiles
+                .Where(profile => profile.UserId == story.CreatorUserId)
+                .Select(profile => profile.DisplayName)
+                .Single(),
             story.Title,
             story.Slug,
             story.Synopsis,
@@ -177,8 +191,18 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             story.Visibility,
             story.ContentRating,
             story.CoverMediaAssetId,
+            db.MediaAssets
+                .Where(asset => asset.Id == story.CoverMediaAssetId &&
+                                asset.Purpose == MediaAssetPurpose.StoryCover &&
+                                asset.Status == MediaAssetStatus.Active)
+                .Select(asset => "/api/v1/media-assets/" + asset.Id + "/content")
+                .SingleOrDefault(),
             story.PublishedAt!.Value,
             story.UpdatedAt,
+            story.Episodes.Count(episode =>
+                episode.Status == EpisodeStatus.Published &&
+                episode.Visibility == EpisodeVisibility.Public &&
+                episode.DeletedAt == null),
             story.StoryCategories
                 .OrderBy(join => join.Category.SortOrder)
                 .Select(join => new CategoryResponse(

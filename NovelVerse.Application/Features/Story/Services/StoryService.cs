@@ -155,14 +155,15 @@ public sealed class StoryService(IStoryQuery query, IStoryUnitOfWork unitOfWork)
         {
             throw Field(nameof(request.LanguageCode), "LanguageCode must be one of: th, en.");
         }
-        if (request.Sort is not ("publishedAt" or "updatedAt"))
+        var normalizedSort = request.Sort.Trim().ToUpperInvariant();
+        if (normalizedSort is not ("LATEST" or "UPDATED"))
         {
-            throw Field(nameof(request.Sort), "Sort must be publishedAt or updatedAt.");
+            throw Field(nameof(request.Sort), "Sort must be LATEST or UPDATED.");
         }
 
         var (items, total) = await query.PublicListAsync(
             request.CategorySlug, request.TagSlug, request.LanguageCode, request.ContentRating,
-            request.Sort == "updatedAt", request.Page, request.PageSize, ct);
+            request.StoryType, normalizedSort == "UPDATED", request.Page, request.PageSize, ct);
         return PagedResponse<PublicStoryResponse>.Create(
             items, request.Page, request.PageSize, total);
     }

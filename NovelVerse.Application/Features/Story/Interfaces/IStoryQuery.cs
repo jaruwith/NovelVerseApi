@@ -19,7 +19,7 @@ public interface IStoryQuery
         Guid userId, StoryStatus? status, int page, int pageSize, CancellationToken ct);
     Task<(IReadOnlyCollection<PublicStoryResponse> Items, long Total)> PublicListAsync(
         string? categorySlug, string? tagSlug, string? languageCode, ContentRating? rating,
-        bool updatedSort, int page, int pageSize, CancellationToken ct);
+        StoryType? storyType, bool updatedSort, int page, int pageSize, CancellationToken ct);
     Task<PublicStoryResponse?> PublicDetailAsync(string creatorSlug, string storySlug, CancellationToken ct);
 }
 

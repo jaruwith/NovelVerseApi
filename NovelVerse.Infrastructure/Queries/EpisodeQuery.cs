@@ -44,7 +44,8 @@ public sealed class EpisodeQuery(NovelVerseDbContext db) : IEpisodeQuery
     {
         var q = PublicBase(creatorSlug, storySlug).Where(x => x.Visibility == EpisodeVisibility.Public);
         var total = await q.LongCountAsync(ct);
-        return (await q.OrderBy(x => x.SortOrder).ThenBy(x => x.EpisodeNumber).Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
+        return (await q.OrderBy(x => x.SortOrder).ThenBy(x => x.EpisodeNumber).ThenBy(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
     }
     public Task<bool> PublishedStoryExistsAsync(string creatorSlug, string storySlug, CancellationToken ct) =>
         db.Stories.AsNoTracking().AnyAsync(x => x.Slug == storySlug && x.Status == StoryStatus.Published &&
