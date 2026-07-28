@@ -25,6 +25,11 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<ReadingProgress> ReadingProgress => Set<ReadingProgress>();
     public DbSet<ModerationReport> ModerationReports => Set<ModerationReport>();
     public DbSet<ModerationAudit> ModerationAudits => Set<ModerationAudit>();
+    public DbSet<EngagementSession> EngagementSessions => Set<EngagementSession>();
+    public DbSet<EngagementActivityFact> EngagementActivityFacts => Set<EngagementActivityFact>();
+    public DbSet<EngagementDailyViewer> EngagementDailyViewers => Set<EngagementDailyViewer>();
+    public DbSet<StoryEngagementDaily> StoryEngagementDaily => Set<StoryEngagementDaily>();
+    public DbSet<EpisodeEngagementDaily> EpisodeEngagementDaily => Set<EpisodeEngagementDaily>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

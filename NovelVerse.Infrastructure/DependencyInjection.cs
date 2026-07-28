@@ -15,6 +15,7 @@ using NovelVerse.Application.Features.ComicPages.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Interfaces;
 using NovelVerse.Application.Features.ReaderState;
 using NovelVerse.Application.Features.Moderation.Interfaces;
+using NovelVerse.Application.Features.Engagement;
 
 namespace NovelVerse.Infrastructure;
 
@@ -48,6 +49,9 @@ public static class DependencyInjection
         services.AddScoped<IReaderStateQuery, ReaderStateQuery>();
         services.AddScoped<IReaderStateUnitOfWork, ReaderStateUnitOfWork>();
         services.AddScoped<IModerationRepository, ModerationRepository>();
+        services.AddScoped<IEngagementService, EngagementService>();
+        services.AddScoped<IEngagementMaintenanceService, EngagementMaintenanceService>();
+        services.AddSingleton(TimeProvider.System);
 
         return services;
     }

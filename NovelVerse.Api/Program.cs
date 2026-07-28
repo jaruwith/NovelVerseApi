@@ -36,6 +36,7 @@ app.UseHttpsRedirection();
 app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

@@ -10,6 +10,9 @@ using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Api.Middleware;
 using Microsoft.AspNetCore.Http.Features;
 using NovelVerse.Application.Features.Media;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+using System.Security.Claims;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -53,7 +56,8 @@ public static class ServiceCollectionExtensions
             {
                 policy.WithOrigins(cors.AllowedOrigins)
                     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                    .WithHeaders("Authorization", "Content-Type", "Accept");
+                    .WithHeaders("Authorization", "Content-Type", "Accept")
+                    .AllowCredentials();
             }
         }));
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
@@ -87,6 +91,35 @@ public static class ServiceCollectionExtensions
         });
         services.AddAuthorization(options =>
             options.AddPolicy("ModeratorOnly", policy => policy.RequireRole("MODERATOR")));
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, token) =>
+            {
+                context.HttpContext.Response.ContentType = "application/problem+json";
+                var problem = new ProblemDetails
+                {
+                    Status = 429, Title = "Too many requests",
+                    Detail = "Engagement requests are temporarily rate limited.",
+                    Instance = context.HttpContext.Request.Path,
+                    Extensions = { ["errorCode"] = "rate_limit_exceeded" }
+                };
+                await context.HttpContext.Response.WriteAsync(
+                    JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)), token);
+            };
+            static string Actor(HttpContext c) =>
+                c.User.FindFirstValue("sub") ??
+                c.Request.Cookies["nv_engagement"] ??
+                c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            options.AddPolicy("engagement-start", context =>
+                RateLimitPartition.GetFixedWindowLimiter("start:" + Actor(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            options.AddPolicy("engagement-activity", context =>
+                RateLimitPartition.GetFixedWindowLimiter("activity:" + Actor(context) + ":" + context.Request.RouteValues["sessionId"],
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+        });
 
         services.Configure<ApiBehaviorOptions>(options =>
         {
