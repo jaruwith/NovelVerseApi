@@ -99,25 +99,53 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
     }
 
     public async Task<(IReadOnlyCollection<PublicStoryResponse> Items, long Total)> PublicListAsync(
+        string? q,
         string? categorySlug,
-        string? tagSlug,
+        string? tag,
+        string? creatorSlug,
         string? languageCode,
         ContentRating? rating,
         StoryType? storyType,
-        bool updatedSort,
+        string sort,
         int page,
         int pageSize,
         CancellationToken ct)
     {
-        var query = PublicStories(categorySlug, tagSlug, languageCode, rating, storyType);
+        var query = PublicStories(q, categorySlug, tag, creatorSlug, languageCode, rating, storyType);
         var total = await query.LongCountAsync(ct);
-        query = updatedSort
-            ? query.OrderByDescending(story => story.UpdatedAt)
+        if (sort == "RELEVANCE")
+        {
+            var exact = q!;
+            var prefix = EscapeLike(q!) + "%";
+            var contains = "%" + EscapeLike(q!) + "%";
+            query = query.OrderByDescending(story =>
+                    story.Title.ToLower() == exact ? 7 :
+                    EF.Functions.ILike(story.Title, prefix, "\\") ? 6 :
+                    EF.Functions.ILike(story.Title, contains, "\\") ? 5 :
+                    db.UserProfiles.Any(profile => profile.UserId == story.CreatorUserId &&
+                        (EF.Functions.ILike(profile.DisplayName, contains, "\\") ||
+                         EF.Functions.ILike(profile.CreatorSlug!, contains, "\\"))) ? 4 :
+                    story.StoryTags.Any(join =>
+                        EF.Functions.ILike(join.Tag.NormalizedName, contains, "\\")) ? 3 :
+                    story.StoryCategories.Any(join => join.Category.IsActive &&
+                        (EF.Functions.ILike(join.Category.Name, contains, "\\") ||
+                         EF.Functions.ILike(join.Category.Slug, contains, "\\"))) ? 2 :
+                    story.Synopsis != null && EF.Functions.ILike(story.Synopsis, contains, "\\") ? 1 : 0)
+                .ThenByDescending(story => story.UpdatedAt)
+                .ThenByDescending(story => story.Id);
+        }
+        else if (sort == "UPDATED")
+        {
+            query = query.OrderByDescending(story => story.UpdatedAt)
                 .ThenByDescending(story => story.PublishedAt)
-                .ThenBy(story => story.Id)
-            : query.OrderByDescending(story => story.PublishedAt)
+                .ThenBy(story => story.Id);
+        }
+        else
+        {
+            query = query.OrderByDescending(story => story.PublishedAt)
                 .ThenByDescending(story => story.UpdatedAt)
                 .ThenBy(story => story.Id);
+        }
 
         var items = await ProjectPublic(query.Skip((page - 1) * pageSize).Take(pageSize))
             .AsSplitQuery()
@@ -139,8 +167,10 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             .SingleOrDefaultAsync(ct);
 
     private IQueryable<Story> PublicStories(
+        string? q,
         string? categorySlug,
-        string? tagSlug,
+        string? tag,
+        string? creatorSlug,
         string? languageCode,
         ContentRating? rating,
         StoryType? storyType)
@@ -148,15 +178,24 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
         var query = db.Stories.AsNoTracking().Where(story =>
             story.Status == StoryStatus.Published &&
             story.Visibility == StoryVisibility.Public &&
-            story.DeletedAt == null);
+            story.DeletedAt == null &&
+            story.Episodes.Any(episode =>
+                episode.Status == EpisodeStatus.Published &&
+                episode.Visibility == EpisodeVisibility.Public &&
+                episode.DeletedAt == null));
         if (categorySlug is not null)
         {
             query = query.Where(story =>
                 story.StoryCategories.Any(join => join.Category.Slug == categorySlug));
         }
-        if (tagSlug is not null)
+        if (tag is not null)
         {
-            query = query.Where(story => story.StoryTags.Any(join => join.Tag.Slug == tagSlug));
+            query = query.Where(story => story.StoryTags.Any(join => join.Tag.NormalizedName == tag));
+        }
+        if (creatorSlug is not null)
+        {
+            query = query.Where(story => db.UserProfiles.Any(profile =>
+                profile.UserId == story.CreatorUserId && profile.CreatorSlug == creatorSlug));
         }
         if (languageCode is not null)
         {
@@ -170,8 +209,26 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
         {
             query = query.Where(story => story.StoryType == storyType);
         }
+        if (q is not null)
+        {
+            var contains = "%" + EscapeLike(q) + "%";
+            query = query.Where(story =>
+                EF.Functions.ILike(story.Title, contains, "\\") ||
+                (story.Synopsis != null && EF.Functions.ILike(story.Synopsis, contains, "\\")) ||
+                db.UserProfiles.Any(profile => profile.UserId == story.CreatorUserId &&
+                    (EF.Functions.ILike(profile.DisplayName, contains, "\\") ||
+                     EF.Functions.ILike(profile.CreatorSlug!, contains, "\\"))) ||
+                story.StoryTags.Any(join =>
+                    EF.Functions.ILike(join.Tag.NormalizedName, contains, "\\")) ||
+                story.StoryCategories.Any(join => join.Category.IsActive &&
+                    (EF.Functions.ILike(join.Category.Name, contains, "\\") ||
+                     EF.Functions.ILike(join.Category.Slug, contains, "\\"))));
+        }
         return query;
     }
+
+    private static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     private IQueryable<PublicStoryResponse> ProjectPublic(IQueryable<Story> query) =>
         query.Select(story => new PublicStoryResponse(
@@ -203,7 +260,36 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
                 episode.Status == EpisodeStatus.Published &&
                 episode.Visibility == EpisodeVisibility.Public &&
                 episode.DeletedAt == null),
+            story.Episodes.Where(episode =>
+                    episode.Status == EpisodeStatus.Published &&
+                    episode.Visibility == EpisodeVisibility.Public &&
+                    episode.DeletedAt == null)
+                .OrderByDescending(episode => episode.PublishedAt)
+                .ThenByDescending(episode => episode.Id)
+                .Select(episode => (Guid?)episode.Id).FirstOrDefault(),
+            story.Episodes.Where(episode =>
+                    episode.Status == EpisodeStatus.Published &&
+                    episode.Visibility == EpisodeVisibility.Public &&
+                    episode.DeletedAt == null)
+                .OrderByDescending(episode => episode.PublishedAt)
+                .ThenByDescending(episode => episode.Id)
+                .Select(episode => episode.Slug).FirstOrDefault(),
+            story.Episodes.Where(episode =>
+                    episode.Status == EpisodeStatus.Published &&
+                    episode.Visibility == EpisodeVisibility.Public &&
+                    episode.DeletedAt == null)
+                .OrderByDescending(episode => episode.PublishedAt)
+                .ThenByDescending(episode => episode.Id)
+                .Select(episode => episode.Title).FirstOrDefault(),
+            story.Episodes.Where(episode =>
+                    episode.Status == EpisodeStatus.Published &&
+                    episode.Visibility == EpisodeVisibility.Public &&
+                    episode.DeletedAt == null)
+                .OrderByDescending(episode => episode.PublishedAt)
+                .ThenByDescending(episode => episode.Id)
+                .Select(episode => episode.PublishedAt).FirstOrDefault(),
             story.StoryCategories
+                .Where(join => join.Category.IsActive)
                 .OrderBy(join => join.Category.SortOrder)
                 .Select(join => new CategoryResponse(
                     join.Category.Id, join.Category.Code, join.Category.Name,

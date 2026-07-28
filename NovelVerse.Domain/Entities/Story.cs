@@ -130,6 +130,12 @@ public sealed class Story
         UpdatedAt = now;
     }
 
+    public void Touch(DateTimeOffset now)
+    {
+        EnsureNotDeleted("updated");
+        UpdatedAt = now;
+    }
+
     private void EnsureTransition(StoryStatus requiredStatus, string operation)
     {
         EnsureNotDeleted(operation);

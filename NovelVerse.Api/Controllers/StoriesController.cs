@@ -14,8 +14,11 @@ public sealed class StoriesController(IStoryService service) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PagedResponse<PublicStoryResponse>>> List(
+        [FromQuery] string? q,
         [FromQuery] string? categorySlug,
+        [FromQuery] string? tag,
         [FromQuery] string? tagSlug,
+        [FromQuery] string? creatorSlug,
         [FromQuery] string? languageCode,
         [FromQuery] ContentRating? contentRating,
         [FromQuery] StoryType? storyType,
@@ -24,7 +27,8 @@ public sealed class StoriesController(IStoryService service) : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default) =>
         Ok(await service.GetPublicListAsync(
-            new(categorySlug, tagSlug, languageCode, contentRating, storyType, sort, page, pageSize), ct));
+            new(q, categorySlug, tag ?? tagSlug, creatorSlug, languageCode, contentRating,
+                storyType, sort, page, pageSize), ct));
 
     [HttpGet("{creatorSlug}/{storySlug}")]
     public async Task<ActionResult<PublicStoryResponse>> Get(

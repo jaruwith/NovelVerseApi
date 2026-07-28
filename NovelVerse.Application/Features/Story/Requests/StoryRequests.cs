@@ -34,8 +34,10 @@ public sealed record CreatorStoryListRequest(
     int PageSize = 20);
 
 public sealed record PublicStoryListRequest(
+    string? Q = null,
     string? CategorySlug = null,
-    string? TagSlug = null,
+    string? Tag = null,
+    string? CreatorSlug = null,
     string? LanguageCode = null,
     ContentRating? ContentRating = null,
     StoryType? StoryType = null,
