@@ -49,11 +49,14 @@ public sealed class EpisodeQuery(NovelVerseDbContext db) : IEpisodeQuery
     }
     public Task<bool> PublishedStoryExistsAsync(string creatorSlug, string storySlug, CancellationToken ct) =>
         db.Stories.AsNoTracking().AnyAsync(x => x.Slug == storySlug && x.Status == StoryStatus.Published &&
-            x.DeletedAt == null && db.UserProfiles.Any(p => p.UserId == x.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
+            x.DeletedAt == null && x.ModerationVisibility == ModerationVisibility.Visible &&
+            db.UserProfiles.Any(p => p.UserId == x.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
     public Task<Episode?> PublicDetailAsync(string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
         PublicBase(creatorSlug, storySlug).SingleOrDefaultAsync(x => x.Slug == episodeSlug, ct);
     private IQueryable<Episode> PublicBase(string creatorSlug, string storySlug) =>
         db.Episodes.AsNoTracking().Where(x => x.Status == EpisodeStatus.Published && x.DeletedAt == null &&
-            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null && x.Story.Slug == storySlug &&
+            x.ModerationVisibility == ModerationVisibility.Visible &&
+            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null &&
+            x.Story.ModerationVisibility == ModerationVisibility.Visible && x.Story.Slug == storySlug &&
             db.UserProfiles.Any(p => p.UserId == x.Story.CreatorUserId && p.CreatorSlug == creatorSlug));
 }

@@ -161,6 +161,7 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
                 story.Slug == storySlug &&
                 story.Status == StoryStatus.Published &&
                 story.DeletedAt == null &&
+                story.ModerationVisibility == ModerationVisibility.Visible &&
                 db.UserProfiles.Any(profile =>
                     profile.UserId == story.CreatorUserId && profile.CreatorSlug == creatorSlug)))
             .AsSplitQuery()
@@ -179,14 +180,17 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             story.Status == StoryStatus.Published &&
             story.Visibility == StoryVisibility.Public &&
             story.DeletedAt == null &&
+            story.ModerationVisibility == ModerationVisibility.Visible &&
             story.Episodes.Any(episode =>
                 episode.Status == EpisodeStatus.Published &&
                 episode.Visibility == EpisodeVisibility.Public &&
-                episode.DeletedAt == null));
+                episode.DeletedAt == null &&
+                episode.ModerationVisibility == ModerationVisibility.Visible));
         if (categorySlug is not null)
         {
             query = query.Where(story =>
-                story.StoryCategories.Any(join => join.Category.Slug == categorySlug));
+                story.StoryCategories.Any(join => join.Category.IsActive &&
+                    join.Category.Slug == categorySlug));
         }
         if (tag is not null)
         {
@@ -259,32 +263,37 @@ public sealed class StoryQuery(NovelVerseDbContext db) : IStoryQuery
             story.Episodes.Count(episode =>
                 episode.Status == EpisodeStatus.Published &&
                 episode.Visibility == EpisodeVisibility.Public &&
-                episode.DeletedAt == null),
+                episode.DeletedAt == null &&
+                episode.ModerationVisibility == ModerationVisibility.Visible),
             story.Episodes.Where(episode =>
                     episode.Status == EpisodeStatus.Published &&
                     episode.Visibility == EpisodeVisibility.Public &&
-                    episode.DeletedAt == null)
+                    episode.DeletedAt == null &&
+                    episode.ModerationVisibility == ModerationVisibility.Visible)
                 .OrderByDescending(episode => episode.PublishedAt)
                 .ThenByDescending(episode => episode.Id)
                 .Select(episode => (Guid?)episode.Id).FirstOrDefault(),
             story.Episodes.Where(episode =>
                     episode.Status == EpisodeStatus.Published &&
                     episode.Visibility == EpisodeVisibility.Public &&
-                    episode.DeletedAt == null)
+                    episode.DeletedAt == null &&
+                    episode.ModerationVisibility == ModerationVisibility.Visible)
                 .OrderByDescending(episode => episode.PublishedAt)
                 .ThenByDescending(episode => episode.Id)
                 .Select(episode => episode.Slug).FirstOrDefault(),
             story.Episodes.Where(episode =>
                     episode.Status == EpisodeStatus.Published &&
                     episode.Visibility == EpisodeVisibility.Public &&
-                    episode.DeletedAt == null)
+                    episode.DeletedAt == null &&
+                    episode.ModerationVisibility == ModerationVisibility.Visible)
                 .OrderByDescending(episode => episode.PublishedAt)
                 .ThenByDescending(episode => episode.Id)
                 .Select(episode => episode.Title).FirstOrDefault(),
             story.Episodes.Where(episode =>
                     episode.Status == EpisodeStatus.Published &&
                     episode.Visibility == EpisodeVisibility.Public &&
-                    episode.DeletedAt == null)
+                    episode.DeletedAt == null &&
+                    episode.ModerationVisibility == ModerationVisibility.Visible)
                 .OrderByDescending(episode => episode.PublishedAt)
                 .ThenByDescending(episode => episode.Id)
                 .Select(episode => episode.PublishedAt).FirstOrDefault(),

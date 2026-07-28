@@ -151,6 +151,15 @@ public sealed class UserService(
         }, cancellationToken);
     }
 
+    public Task SetDevelopmentRoleAsync(Guid userId, UserRole role, CancellationToken cancellationToken) =>
+        unitOfWork.ExecuteAsync(async ct =>
+        {
+            var user = await userQuery.FindAsync(userId, ct)
+                ?? throw new NotFoundException("The user was not found.");
+            user.SetRole(role, DateTimeOffset.UtcNow);
+            return true;
+        }, cancellationToken);
+
     private static void ValidateDevelopmentSignIn(DevelopmentSocialSignInRequest request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -188,7 +197,7 @@ public sealed class UserService(
     }
 
     private static CurrentUserResponse ToCurrentUser(User user, UserProfile profile) =>
-        new(user.Id, user.Status, profile.DisplayName, profile.CreatorSlug, user.ActivatedAt, user.CreatedAt);
+        new(user.Id, user.Status, profile.DisplayName, profile.CreatorSlug, user.ActivatedAt, user.CreatedAt, user.Role);
 
     private static TokenResponse ToTokenResponse(DTO.TokenPair pair) =>
         new(pair.AccessToken, pair.AccessTokenExpiresAt, pair.RefreshToken, pair.RefreshTokenExpiresAt);

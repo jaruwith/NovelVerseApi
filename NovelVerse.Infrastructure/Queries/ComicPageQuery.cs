@@ -24,8 +24,10 @@ public sealed class ComicPageQuery(NovelVerseDbContext db) : IComicPageQuery
         CancellationToken ct) =>
         db.Episodes.AsNoTracking().Include(x => x.Story).Include(x => x.ComicPages)
             .SingleOrDefaultAsync(x => x.Slug == episodeSlug && x.Status == EpisodeStatus.Published &&
-                x.DeletedAt == null && x.Story.Slug == storySlug && x.Story.Status == StoryStatus.Published &&
-                x.Story.DeletedAt == null && db.UserProfiles.Any(p =>
+                x.DeletedAt == null && x.ModerationVisibility == ModerationVisibility.Visible &&
+                x.Story.Slug == storySlug && x.Story.Status == StoryStatus.Published &&
+                x.Story.DeletedAt == null && x.Story.ModerationVisibility == ModerationVisibility.Visible &&
+                db.UserProfiles.Any(p =>
                     p.UserId == x.Story.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
 
     public void RemoveRange(IEnumerable<ComicPage> pages) => db.ComicPages.RemoveRange(pages);

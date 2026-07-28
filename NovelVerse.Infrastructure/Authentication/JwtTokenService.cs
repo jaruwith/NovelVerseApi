@@ -24,7 +24,11 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : ITokenServic
         var token = new JwtSecurityToken(
             _options.Issuer,
             _options.Audience,
-            [new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()), new Claim("status", user.Status.ToString())],
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+                new Claim("status", user.Status.ToString()),
+                new Claim(ClaimTypes.Role, user.Role.ToString().ToUpperInvariant())
+            ],
             now.UtcDateTime,
             accessExpiry.UtcDateTime,
             credentials);

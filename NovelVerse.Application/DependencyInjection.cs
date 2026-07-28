@@ -52,7 +52,8 @@ public static class DependencyInjection
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<ICreatorService, CreatorService>();
-        services.AddScoped<IModerationService, ModerationService>();
+        services.AddScoped<IModerationReportService, ModerationReportService>();
+        services.AddScoped<IModerationActionService, ModerationActionService>();
         services.AddScoped<IAdvertisementService, AdvertisementService>();
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IMembershipService, MembershipService>();

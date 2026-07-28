@@ -25,6 +25,12 @@ public static class ServiceCollectionExtensions
                 options.JsonSerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.CamelCase;
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
             });
+        services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+            options.SerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.CamelCase;
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
+        });
         services.Configure<MvcOptions>(_ => { });
         var media = configuration.GetSection(MediaStorageOptions.SectionName)
             .Get<MediaStorageOptions>() ?? new MediaStorageOptions();
@@ -46,7 +52,7 @@ public static class ServiceCollectionExtensions
             if (cors.AllowedOrigins.Length > 0)
             {
                 policy.WithOrigins(cors.AllowedOrigins)
-                    .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     .WithHeaders("Authorization", "Content-Type", "Accept");
             }
         }));
@@ -79,7 +85,8 @@ public static class ServiceCollectionExtensions
                     "Forbidden", "forbidden", "Access to this resource is forbidden.")
             };
         });
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+            options.AddPolicy("ModeratorOnly", policy => policy.RequireRole("MODERATOR")));
 
         services.Configure<ApiBehaviorOptions>(options =>
         {

@@ -11,7 +11,8 @@ public sealed record UpsertReadingProgressRequest(Guid StoryId, Guid EpisodeId);
 public sealed record LibraryStoryResponse(
     Guid StoryId, string Title, string StorySlug, string CreatorSlug, string CreatorDisplayName,
     string? Synopsis, StoryType StoryType, string? CoverUrl,
-    IReadOnlyCollection<CategoryResponse> Categories, DateTimeOffset BookmarkedAt);
+    IReadOnlyCollection<CategoryResponse> Categories, DateTimeOffset BookmarkedAt,
+    bool IsAvailable, string? UnavailableReason);
 public sealed record ReadingProgressResponse(
     Guid StoryId, string StoryTitle, string StorySlug, string CreatorSlug,
     StoryType StoryType, Guid EpisodeId, string EpisodeTitle, string EpisodeSlug,

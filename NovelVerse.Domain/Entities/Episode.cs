@@ -32,6 +32,10 @@ public sealed class Episode
     public DateTimeOffset? DeletedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public ModerationVisibility ModerationVisibility { get; private set; } = ModerationVisibility.Visible;
+    public DateTimeOffset? ModerationUpdatedAt { get; private set; }
+    public Guid? ModeratedByUserId { get; private set; }
+    public int ModerationVersion { get; private set; }
     public int WordCount { get; private set; }
     public ICollection<EpisodeContentBlock> ContentBlocks { get; private set; } = [];
     public ICollection<ComicPage> ComicPages { get; private set; } = [];
@@ -100,6 +104,19 @@ public sealed class Episode
     {
         EnsureNotDeleted("deleted");
         Status = EpisodeStatus.Deleted; DeletedAt = now; UpdatedAt = now;
+    }
+
+    public void Hide(Guid moderatorId, DateTimeOffset now)
+    {
+        if (ModerationVisibility == ModerationVisibility.Hidden) throw new ModerationStateConflictException("The episode is already hidden.");
+        ModerationVisibility = ModerationVisibility.Hidden; ModeratedByUserId = moderatorId;
+        ModerationUpdatedAt = UpdatedAt = now; ModerationVersion++;
+    }
+    public void RestoreVisibility(Guid moderatorId, DateTimeOffset now)
+    {
+        if (ModerationVisibility == ModerationVisibility.Visible) throw new ModerationStateConflictException("The episode is already visible.");
+        ModerationVisibility = ModerationVisibility.Visible; ModeratedByUserId = moderatorId;
+        ModerationUpdatedAt = UpdatedAt = now; ModerationVersion++;
     }
 
     private void EnsureTransition(EpisodeStatus required, string operation)

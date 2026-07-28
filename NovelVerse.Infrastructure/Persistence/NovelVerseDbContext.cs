@@ -23,6 +23,8 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<VideoContent> VideoContents => Set<VideoContent>();
     public DbSet<StoryBookmark> StoryBookmarks => Set<StoryBookmark>();
     public DbSet<ReadingProgress> ReadingProgress => Set<ReadingProgress>();
+    public DbSet<ModerationReport> ModerationReports => Set<ModerationReport>();
+    public DbSet<ModerationAudit> ModerationAudits => Set<ModerationAudit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

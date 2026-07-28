@@ -28,8 +28,10 @@ public sealed class NovelContentQuery(NovelVerseDbContext db) : INovelContentQue
         db.Episodes.AsNoTracking().Include(x => x.Story).Include(x => x.ContentBlocks)
             .SingleOrDefaultAsync(x => x.Slug == episodeSlug &&
                 x.Status == EpisodeStatus.Published && x.DeletedAt == null &&
+                x.ModerationVisibility == ModerationVisibility.Visible &&
                 x.Story.Slug == storySlug && x.Story.Status == StoryStatus.Published &&
-                x.Story.DeletedAt == null && db.UserProfiles.Any(p =>
+                x.Story.DeletedAt == null &&
+                x.Story.ModerationVisibility == ModerationVisibility.Visible && db.UserProfiles.Any(p =>
                     p.UserId == x.Story.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
 
     public void RemoveRange(IEnumerable<EpisodeContentBlock> blocks) =>

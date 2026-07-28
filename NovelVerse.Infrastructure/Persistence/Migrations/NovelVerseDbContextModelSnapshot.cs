@@ -246,6 +246,27 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("episode_number");
 
+                    b.Property<Guid?>("ModeratedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("moderated_by_user_id");
+
+                    b.Property<DateTimeOffset?>("ModerationUpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("moderation_updated_at");
+
+                    b.Property<int>("ModerationVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("moderation_version");
+
+                    b.Property<string>("ModerationVisibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Visible")
+                        .HasColumnName("moderation_visibility");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamptz")
                         .HasColumnName("published_at");
@@ -299,6 +320,8 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ModeratedByUserId");
+
                     b.HasIndex("PublishedAt");
 
                     b.HasIndex("SortOrder");
@@ -318,6 +341,8 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("StoryId", "Status", "Visibility", "SortOrder");
+
+                    b.HasIndex("StoryId", "Status", "Visibility", "ModerationVisibility", "PublishedAt");
 
                     b.ToTable("episodes", (string)null);
                 });
@@ -578,6 +603,166 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.ToTable("media_assets", (string)null);
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.ModerationAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ModeratorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("moderator_user_id");
+
+                    b.Property<string>("NewState")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("new_state");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("PreviousState")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("previous_state");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<Guid?>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("target_type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ModeratorUserId");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique();
+
+                    b.HasIndex("ReportId");
+
+                    b.HasIndex("TargetType", "TargetId", "CreatedAt");
+
+                    b.ToTable("moderation_audits", (string)null);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.ModerationReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssignedModeratorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_moderator_user_id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReporterUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reporter_user_id");
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("resolution_note");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("target_type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedModeratorUserId");
+
+                    b.HasIndex("ReporterUserId", "CreatedAt");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("TargetType", "TargetId");
+
+                    b.HasIndex("ReporterUserId", "TargetType", "TargetId", "Reason")
+                        .IsUnique()
+                        .HasFilter("\"status\" IN ('Open', 'UnderReview')");
+
+                    b.ToTable("moderation_reports", (string)null);
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.ReadingProgress", b =>
                 {
                     b.Property<Guid>("Id")
@@ -758,6 +943,27 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("language_code");
 
+                    b.Property<Guid?>("ModeratedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("moderated_by_user_id");
+
+                    b.Property<DateTimeOffset?>("ModerationUpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("moderation_updated_at");
+
+                    b.Property<int>("ModerationVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("moderation_version");
+
+                    b.Property<string>("ModerationVisibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Visible")
+                        .HasColumnName("moderation_visibility");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamptz")
                         .HasColumnName("published_at");
@@ -813,6 +1019,8 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ModeratedByUserId");
+
                     b.HasIndex("Slug")
                         .IsUnique()
                         .HasFilter("deleted_at IS NULL");
@@ -820,6 +1028,8 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatorUserId", "Status");
 
                     b.HasIndex("Status", "Visibility", "PublishedAt");
+
+                    b.HasIndex("Status", "Visibility", "ModerationVisibility", "PublishedAt");
 
                     b.ToTable("stories", (string)null);
                 });
@@ -949,6 +1159,14 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamptz")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("User")
+                        .HasColumnName("role");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -1038,6 +1256,27 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("display_name");
 
+                    b.Property<Guid?>("ModeratedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("moderated_by_user_id");
+
+                    b.Property<DateTimeOffset?>("ModerationUpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("moderation_updated_at");
+
+                    b.Property<int>("ModerationVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("moderation_version");
+
+                    b.Property<string>("ModerationVisibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Visible")
+                        .HasColumnName("moderation_visibility");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamptz")
                         .HasColumnName("updated_at");
@@ -1051,6 +1290,8 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatorSlug")
                         .IsUnique()
                         .HasFilter("creator_slug IS NOT NULL");
+
+                    b.HasIndex("ModeratedByUserId");
 
                     b.HasIndex("UserId")
                         .IsUnique();
@@ -1139,6 +1380,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.Episode", b =>
                 {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("NovelVerse.Domain.Entities.Story", "Story")
                         .WithMany("Episodes")
                         .HasForeignKey("StoryId")
@@ -1173,6 +1419,34 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("OwnerUser");
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.ModerationAudit", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.ModerationReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.ModerationReport", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedModeratorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReporterUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.ReadingProgress", b =>
@@ -1221,6 +1495,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CreatorUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.StoryBookmark", b =>
@@ -1293,6 +1572,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.UserProfile", b =>
                 {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("NovelVerse.Domain.Entities.User", null)
                         .WithOne()
                         .HasForeignKey("NovelVerse.Domain.Entities.UserProfile", "UserId")

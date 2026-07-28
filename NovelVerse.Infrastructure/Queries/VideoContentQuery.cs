@@ -25,8 +25,10 @@ public sealed class VideoContentQuery(NovelVerseDbContext db) : IVideoContentQue
         CancellationToken ct) =>
         db.Episodes.AsNoTracking().Include(x => x.Story).Include(x => x.VideoContent)
             .SingleOrDefaultAsync(x => x.Slug == episodeSlug && x.Status == EpisodeStatus.Published &&
-                x.DeletedAt == null && x.Story.Slug == storySlug && x.Story.Status == StoryStatus.Published &&
-                x.Story.DeletedAt == null && db.UserProfiles.Any(p =>
+                x.DeletedAt == null && x.ModerationVisibility == ModerationVisibility.Visible &&
+                x.Story.Slug == storySlug && x.Story.Status == StoryStatus.Published &&
+                x.Story.DeletedAt == null && x.Story.ModerationVisibility == ModerationVisibility.Visible &&
+                db.UserProfiles.Any(p =>
                     p.UserId == x.Story.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
 
     public void Add(VideoContent content) => db.VideoContents.Add(content);

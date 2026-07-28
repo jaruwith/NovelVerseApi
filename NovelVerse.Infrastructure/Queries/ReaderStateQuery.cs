@@ -13,11 +13,14 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
         db.Users.AsNoTracking().Where(x => x.Id == userId).Select(x => (UserStatus?)x.Status).SingleOrDefaultAsync(ct);
     public Task<Story?> PublicStoryAsync(Guid storyId, CancellationToken ct) =>
         db.Stories.AsNoTracking().SingleOrDefaultAsync(x => x.Id == storyId &&
-            x.Status == StoryStatus.Published && x.DeletedAt == null, ct);
+            x.Status == StoryStatus.Published && x.DeletedAt == null &&
+            x.ModerationVisibility == ModerationVisibility.Visible, ct);
     public Task<Episode?> PublicEpisodeAsync(Guid storyId, Guid episodeId, CancellationToken ct) =>
         db.Episodes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == episodeId && x.StoryId == storyId &&
             x.Status == EpisodeStatus.Published && x.DeletedAt == null &&
-            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null, ct);
+            x.ModerationVisibility == ModerationVisibility.Visible &&
+            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null &&
+            x.Story.ModerationVisibility == ModerationVisibility.Visible, ct);
     public Task<StoryBookmark?> BookmarkAsync(Guid userId, Guid storyId, CancellationToken ct) =>
         db.StoryBookmarks.SingleOrDefaultAsync(x => x.UserId == userId && x.StoryId == storyId, ct);
     public Task<ReadingProgress?> ProgressEntityAsync(Guid userId, Guid storyId, CancellationToken ct) =>
@@ -42,7 +45,9 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
     {
         var q = db.ReadingProgress.AsNoTracking().Where(x => x.UserId == userId &&
             db.Episodes.Any(e => e.Id == x.EpisodeId && e.Status == EpisodeStatus.Published &&
-                e.DeletedAt == null && e.Story.Status == StoryStatus.Published && e.Story.DeletedAt == null));
+                e.DeletedAt == null && e.ModerationVisibility == ModerationVisibility.Visible &&
+                e.Story.Status == StoryStatus.Published && e.Story.DeletedAt == null &&
+                e.Story.ModerationVisibility == ModerationVisibility.Visible));
         var total = await q.LongCountAsync(ct);
         return (await ProjectProgress(q.OrderByDescending(x => x.LastAccessedAt).ThenBy(x => x.Id))
             .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
@@ -66,10 +71,15 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
                     .Select(s => s.CoverMediaAssetId).Single() &&
                 a.Purpose == MediaAssetPurpose.StoryCover && a.Status == MediaAssetStatus.Active)
                 .Select(a => "/api/v1/media-assets/" + a.Id + "/content").SingleOrDefault(),
-            db.StoryCategories.Where(sc => sc.StoryId == bookmark.StoryId).OrderBy(sc => sc.Category.SortOrder)
+            db.StoryCategories.Where(sc => sc.StoryId == bookmark.StoryId && sc.Category.IsActive)
+                .OrderBy(sc => sc.Category.SortOrder)
                 .Select(sc => new CategoryResponse(sc.Category.Id, sc.Category.Code, sc.Category.Name,
                     sc.Category.Slug, sc.Category.IsActive, sc.Category.SortOrder)).ToArray(),
-            bookmark.CreatedAt));
+            bookmark.CreatedAt,
+            db.Stories.Any(s => s.Id == bookmark.StoryId &&
+                s.ModerationVisibility == ModerationVisibility.Visible),
+            db.Stories.Any(s => s.Id == bookmark.StoryId &&
+                s.ModerationVisibility == ModerationVisibility.Hidden) ? "CONTENT_UNAVAILABLE" : null));
     private IQueryable<ReadingProgressResponse> ProjectProgress(IQueryable<ReadingProgress> q) =>
         q.Select(progress => new ReadingProgressResponse(
             progress.StoryId,
