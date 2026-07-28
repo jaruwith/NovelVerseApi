@@ -31,6 +31,7 @@ using NovelVerse.Application.Features.ComicPages.Interfaces;
 using NovelVerse.Application.Features.ComicPages.Services;
 using NovelVerse.Application.Features.VideoContent.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Services;
+using NovelVerse.Application.Features.ReaderState;
 
 namespace NovelVerse.Application;
 
@@ -47,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IMediaAssetService, MediaAssetService>();
         services.AddScoped<IComicPageService, ComicPageService>();
         services.AddScoped<IVideoContentService, VideoContentService>();
+        services.AddScoped<IReaderStateService, ReaderStateService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<ICreatorService, CreatorService>();

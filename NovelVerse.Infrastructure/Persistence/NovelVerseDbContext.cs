@@ -21,6 +21,8 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
     public DbSet<ComicPage> ComicPages => Set<ComicPage>();
     public DbSet<VideoContent> VideoContents => Set<VideoContent>();
+    public DbSet<StoryBookmark> StoryBookmarks => Set<StoryBookmark>();
+    public DbSet<ReadingProgress> ReadingProgress => Set<ReadingProgress>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

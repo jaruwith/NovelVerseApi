@@ -13,6 +13,7 @@ using NovelVerse.Application.Features.Media.Interfaces;
 using NovelVerse.Infrastructure.Storage;
 using NovelVerse.Application.Features.ComicPages.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.ReaderState;
 
 namespace NovelVerse.Infrastructure;
 
@@ -43,6 +44,8 @@ public static class DependencyInjection
         services.AddSingleton<IImageInspector, ImageSharpInspector>();
         services.AddScoped<IComicPageQuery, ComicPageQuery>();
         services.AddScoped<IVideoContentQuery, VideoContentQuery>();
+        services.AddScoped<IReaderStateQuery, ReaderStateQuery>();
+        services.AddScoped<IReaderStateUnitOfWork, ReaderStateUnitOfWork>();
 
         return services;
     }
