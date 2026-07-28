@@ -119,6 +119,10 @@ public static class ServiceCollectionExtensions
                 RateLimitPartition.GetFixedWindowLimiter("activity:" + Actor(context) + ":" + context.Request.RouteValues["sessionId"],
                     _ => new FixedWindowRateLimiterOptions
                     { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            options.AddPolicy("social-mutation", context =>
+                RateLimitPartition.GetFixedWindowLimiter("social:" + Actor(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
         });
 
         services.Configure<ApiBehaviorOptions>(options =>

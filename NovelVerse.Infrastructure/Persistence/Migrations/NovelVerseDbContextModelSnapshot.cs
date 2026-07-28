@@ -223,6 +223,38 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.ToTable("comic_pages", (string)null);
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CreatorFollow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatorProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FollowerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatorProfileId");
+
+                    b.HasIndex("FollowerUserId");
+
+                    b.HasIndex("FollowerUserId", "CreatorProfileId")
+                        .IsUnique();
+
+                    b.ToTable("creator_follows", (string)null);
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.EngagementActivityFact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1458,6 +1490,36 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.ToTable("story_engagement_daily", (string)null);
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.StoryLike", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoryId");
+
+                    b.HasIndex("UserId", "StoryId")
+                        .IsUnique();
+
+                    b.ToTable("story_likes", (string)null);
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.StoryTag", b =>
                 {
                     b.Property<Guid>("StoryId")
@@ -1754,6 +1816,21 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.Navigation("Episode");
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CreatorFollow", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("CreatorProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("FollowerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.EngagementActivityFact", b =>
                 {
                     b.HasOne("NovelVerse.Domain.Entities.EngagementSession", null)
@@ -1954,6 +2031,21 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.HasOne("NovelVerse.Domain.Entities.Story", null)
                         .WithMany()
                         .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.StoryLike", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.Story", null)
+                        .WithMany()
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
