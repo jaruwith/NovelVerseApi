@@ -84,7 +84,9 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         await SaveVideo(owner, story.Id, first.Id);
         await SaveVideo(owner, story.Id, second.Id);
         first = await Transition(owner, story.Id, first.Id, "publish");
+        AssertSameDatabaseTimestamp(first.UpdatedAt, await StoryUpdatedAt(story.Id));
         second = await Transition(owner, story.Id, second.Id, "publish");
+        AssertSameDatabaseTimestamp(second.UpdatedAt, await StoryUpdatedAt(story.Id));
         var slugChange = await owner.PutAsJsonAsync(
             $"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}",
             new UpdateEpisodeRequest(first.Title, "forbidden", 1, 2, first.Visibility), Json);
@@ -101,12 +103,16 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
             $"/api/v1/stories/{creatorSlug}/{story.Slug}/episodes/{second.Slug}", Json);
         Assert.Equal(second.Id, directUnlisted!.Id);
 
-        await Transition(owner, story.Id, first.Id, "archive");
+        var archivedEpisode = await Transition(owner, story.Id, first.Id, "archive");
+        AssertSameDatabaseTimestamp(archivedEpisode.UpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(
             $"/api/v1/stories/{creatorSlug}/{story.Slug}/episodes/{first.Slug}")).StatusCode);
         var restored = await Transition(owner, story.Id, first.Id, "restore");
+        AssertSameDatabaseTimestamp(restored.UpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(EpisodeStatus.Draft, restored.Status);
         await owner.DeleteAsync($"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}");
+        var deletedEpisodeUpdatedAt = await EpisodeUpdatedAt(first.Id);
+        AssertSameDatabaseTimestamp(deletedEpisodeUpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(
             $"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}")).StatusCode);
 
@@ -181,6 +187,23 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         var r = await c.PostAsync($"/api/v1/creator/stories/{story}/episodes/{episode}/{action}", null); r.EnsureSuccessStatusCode();
         return (await r.Content.ReadFromJsonAsync<CreatorEpisodeResponse>(Json))!;
     }
+
+    private async Task<DateTimeOffset> StoryUpdatedAt(Guid storyId)
+    {
+        await using var scope = fixture.RequireFactory().Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>().Stories
+            .Where(x => x.Id == storyId).Select(x => x.UpdatedAt).SingleAsync();
+    }
+
+    private async Task<DateTimeOffset> EpisodeUpdatedAt(Guid episodeId)
+    {
+        await using var scope = fixture.RequireFactory().Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>().Episodes
+            .Where(x => x.Id == episodeId).Select(x => x.UpdatedAt).SingleAsync();
+    }
+
+    private static void AssertSameDatabaseTimestamp(DateTimeOffset expected, DateTimeOffset actual) =>
+        Assert.InRange((expected - actual).Duration(), TimeSpan.Zero, TimeSpan.FromTicks(10));
 
     private static async Task SaveVideo(HttpClient client, Guid storyId, Guid episodeId) =>
         (await client.PutAsJsonAsync(

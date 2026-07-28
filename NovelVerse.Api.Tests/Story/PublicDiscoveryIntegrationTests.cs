@@ -39,8 +39,6 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
         var draft = await CreateStory(creator.Client, "Hidden Draft", StoryType.Novel, StoryVisibility.Public, categoryId, publish: false);
         var archived = await CreateStory(creator.Client, "Hidden Archived", StoryType.Novel, StoryVisibility.Public, categoryId);
         var deleted = await CreateStory(creator.Client, "Hidden Deleted", StoryType.Novel, StoryVisibility.Public, categoryId);
-        var episode = await CreateEpisode(creator.Client, novel.Id, "Published Episode", 1, 1);
-
         var cover = new MediaAsset(Guid.NewGuid(), creator.UserId, MediaAssetPurpose.StoryCover,
             MediaStorageProvider.Local, $"2026/07/{Guid.NewGuid():N}.png", "cover.png",
             "image/png", ".png", 68, 2, 2, new string('a', 64), DateTimeOffset.UtcNow);
@@ -57,10 +55,6 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
                 .ExecuteUpdateAsync(update => update
                     .SetProperty(x => x.Status, StoryStatus.Deleted)
                     .SetProperty(x => x.DeletedAt, DateTimeOffset.UtcNow));
-            await db.Episodes.Where(x => x.Id == episode.Id)
-                .ExecuteUpdateAsync(update => update
-                    .SetProperty(x => x.Status, EpisodeStatus.Published)
-                    .SetProperty(x => x.PublishedAt, DateTimeOffset.UtcNow));
         }
 
         var page = await PublicClient().GetFromJsonAsync<PagedResponse<PublicStoryResponse>>(
@@ -87,7 +81,8 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
     {
         var creator = await CreateActiveCreator();
         var categoryId = await ActiveCategoryId();
-        var unlisted = await CreateStory(creator.Client, "Direct Unlisted", StoryType.Video, StoryVisibility.Unlisted, categoryId);
+        var unlisted = await CreateStory(creator.Client, "Direct Unlisted", StoryType.Video,
+            StoryVisibility.Unlisted, categoryId, discoverable: false);
         var draft = await CreateStory(creator.Client, "Direct Draft", StoryType.Novel, StoryVisibility.Public, categoryId, publish: false);
         var publicClient = PublicClient();
 
@@ -136,7 +131,8 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
     {
         var creator = await CreateActiveCreator();
         var categoryId = await ActiveCategoryId();
-        var story = await CreateStory(creator.Client, "Episode Discovery", StoryType.Novel, StoryVisibility.Unlisted, categoryId);
+        var story = await CreateStory(creator.Client, "Episode Discovery", StoryType.Novel,
+            StoryVisibility.Unlisted, categoryId, discoverable: false);
         var second = await CreateEpisode(creator.Client, story.Id, "Second", 2, 20);
         var first = await CreateEpisode(creator.Client, story.Id, "First", 1, 10);
         await CreateEpisode(creator.Client, story.Id, "Draft", 3, 30);
@@ -157,6 +153,51 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
         Assert.NotEmpty(categories!);
         Assert.All(categories!, x => Assert.True(x.IsActive));
         Assert.Equal(categories!.OrderBy(x => x.SortOrder).Select(x => x.Id), categories!.Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task SearchFiltersRelevanceEligibilityAndLatestEpisodeMetadataAreDeterministic()
+    {
+        var creator = await CreateActiveCreator();
+        var categoryId = await ActiveCategoryId();
+        var exact = await CreateStory(creator.Client, "Thai Search Exact", StoryType.Novel,
+            StoryVisibility.Public, categoryId);
+        var fallback = await CreateStory(creator.Client, "Fallback Result", StoryType.Novel,
+            StoryVisibility.Public, categoryId);
+        var zeroEpisode = await CreateStory(creator.Client, "Zero Episode Direct", StoryType.Novel,
+            StoryVisibility.Public, categoryId, discoverable: false);
+        await using (var scope = fixture.RequireFactory().Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
+            await db.Stories.Where(x => x.Id == fallback.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Synopsis, "thai search exact in synopsis"));
+        }
+
+        var result = await PublicClient().GetFromJsonAsync<PagedResponse<PublicStoryResponse>>(
+            $"/api/v1/stories?q=%20%20THAI%20%20SEARCH%20%20EXACT%20%20&sort=RELEVANCE" +
+            $"&storyType=NOVEL&tag=DISCOVERY&creatorSlug={creator.CreatorSlug}" +
+            "&languageCode=th&contentRating=GENERAL&pageSize=50", Json);
+        var matches = result!.Items.Where(x => x.Id == exact.Id || x.Id == fallback.Id).ToArray();
+        Assert.Equal(exact.Id, matches.First().Id);
+        Assert.DoesNotContain(result.Items, x => x.Id == zeroEpisode.Id);
+        var mapped = result.Items.Single(x => x.Id == exact.Id);
+        Assert.Equal(1, mapped.PublishedEpisodeCount);
+        Assert.NotNull(mapped.LatestPublishedEpisodeId);
+        Assert.NotNull(mapped.LatestPublishedEpisodeSlug);
+        Assert.NotNull(mapped.LatestPublishedEpisodeTitle);
+        Assert.NotNull(mapped.LatestPublishedEpisodeAt);
+
+        using var direct = await PublicClient().GetAsync(
+            $"/api/v1/stories/{creator.CreatorSlug}/{zeroEpisode.Slug}");
+        Assert.Equal(HttpStatusCode.OK, direct.StatusCode);
+        foreach (var sort in new[] { "RELEVANCE", "POPULAR", "TRENDING", "UNKNOWN" })
+        {
+            var path = sort == "RELEVANCE"
+                ? "/api/v1/stories?sort=RELEVANCE"
+                : $"/api/v1/stories?sort={sort}";
+            using var invalid = await PublicClient().GetAsync(path);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
     }
 
     private HttpClient PublicClient() => fixture.RequireFactory().CreateClient();
@@ -181,7 +222,7 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
     }
 
     private async Task<StoryResponse> CreateStory(HttpClient client, string title, StoryType type,
-        StoryVisibility visibility, Guid categoryId, bool publish = true)
+        StoryVisibility visibility, Guid categoryId, bool publish = true, bool discoverable = true)
     {
         using var createdResponse = await client.PostAsJsonAsync("/api/v1/creator/stories",
             new CreateStoryRequest(title, Synopsis: "Public discovery synopsis", Visibility: visibility,
@@ -191,7 +232,18 @@ public sealed class PublicDiscoveryIntegrationTests(PostgreSqlIdentityFixture fi
         if (!publish) return story;
         using var response = await client.PostAsync($"/api/v1/creator/stories/{story.Id}/publish", null);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<StoryResponse>(Json))!;
+        var published = (await response.Content.ReadFromJsonAsync<StoryResponse>(Json))!;
+        if (discoverable)
+        {
+            var episode = await CreateEpisode(client, story.Id, $"{title} Episode", 1, 1);
+            await using var scope = fixture.RequireFactory().Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>().Episodes
+                .Where(x => x.Id == episode.Id)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(x => x.Status, EpisodeStatus.Published)
+                    .SetProperty(x => x.PublishedAt, DateTimeOffset.UtcNow));
+        }
+        return published;
     }
 
     private static async Task<CreatorEpisodeResponse> CreateEpisode(HttpClient client, Guid storyId,
