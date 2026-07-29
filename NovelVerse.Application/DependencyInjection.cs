@@ -25,6 +25,13 @@ using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.Episode.Services;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Services;
+using NovelVerse.Application.Features.Media.Interfaces;
+using NovelVerse.Application.Features.Media.Services;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.ComicPages.Services;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Services;
+using NovelVerse.Application.Features.ReaderState;
 
 namespace NovelVerse.Application;
 
@@ -38,10 +45,15 @@ public static class DependencyInjection
         services.AddScoped<IStoryService, StoryService>();
         services.AddScoped<IEpisodeService, EpisodeService>();
         services.AddScoped<INovelContentService, NovelContentService>();
+        services.AddScoped<IMediaAssetService, MediaAssetService>();
+        services.AddScoped<IComicPageService, ComicPageService>();
+        services.AddScoped<IVideoContentService, VideoContentService>();
+        services.AddScoped<IReaderStateService, ReaderStateService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
         services.AddScoped<ICreatorService, CreatorService>();
-        services.AddScoped<IModerationService, ModerationService>();
+        services.AddScoped<IModerationReportService, ModerationReportService>();
+        services.AddScoped<IModerationActionService, ModerationActionService>();
         services.AddScoped<IAdvertisementService, AdvertisementService>();
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IMembershipService, MembershipService>();

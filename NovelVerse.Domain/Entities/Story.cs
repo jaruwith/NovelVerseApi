@@ -56,6 +56,10 @@ public sealed class Story
     public DateTimeOffset? DeletedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public ModerationVisibility ModerationVisibility { get; private set; } = ModerationVisibility.Visible;
+    public DateTimeOffset? ModerationUpdatedAt { get; private set; }
+    public Guid? ModeratedByUserId { get; private set; }
+    public int ModerationVersion { get; private set; }
     public ICollection<StoryCategory> StoryCategories { get; private set; } = [];
     public ICollection<StoryTag> StoryTags { get; private set; } = [];
     public ICollection<Episode> Episodes { get; private set; } = [];
@@ -128,6 +132,25 @@ public sealed class Story
         Status = StoryStatus.Deleted;
         DeletedAt = now;
         UpdatedAt = now;
+    }
+
+    public void Touch(DateTimeOffset now)
+    {
+        EnsureNotDeleted("updated");
+        UpdatedAt = now;
+    }
+
+    public void Hide(Guid moderatorId, DateTimeOffset now)
+    {
+        if (ModerationVisibility == ModerationVisibility.Hidden) throw new ModerationStateConflictException("The story is already hidden.");
+        ModerationVisibility = ModerationVisibility.Hidden; ModeratedByUserId = moderatorId;
+        ModerationUpdatedAt = UpdatedAt = now; ModerationVersion++;
+    }
+    public void RestoreVisibility(Guid moderatorId, DateTimeOffset now)
+    {
+        if (ModerationVisibility == ModerationVisibility.Visible) throw new ModerationStateConflictException("The story is already visible.");
+        ModerationVisibility = ModerationVisibility.Visible; ModeratedByUserId = moderatorId;
+        ModerationUpdatedAt = UpdatedAt = now; ModerationVersion++;
     }
 
     private void EnsureTransition(StoryStatus requiredStatus, string operation)

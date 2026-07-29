@@ -12,6 +12,7 @@ namespace NovelVerse.Api.Tests.Identity;
 public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _container;
+    public string MediaRoot { get; } = Path.Combine(Path.GetTempPath(), $"novelverse-media-tests-{Guid.NewGuid():N}");
 
     public WebApplicationFactory<Program>? Factory { get; private set; }
     public string? UnavailableReason { get; private set; }
@@ -30,6 +31,10 @@ public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
             Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
+                builder.UseSetting("MediaStorage:LocalRoot", MediaRoot);
+                builder.UseSetting("MediaStorage:MaxFileSizeBytes", "1024");
+                builder.UseSetting("MediaStorage:MaxWidth", "100");
+                builder.UseSetting("MediaStorage:MaxHeight", "100");
                 builder.ConfigureLogging(logging => logging.ClearProviders());
                 builder.ConfigureServices(services =>
                 {
@@ -50,6 +55,10 @@ public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
     {
         if (Factory is not null) await Factory.DisposeAsync();
         if (_container is not null) await _container.DisposeAsync();
+        var resolved = Path.GetFullPath(MediaRoot);
+        var temp = Path.GetFullPath(Path.GetTempPath());
+        if (resolved.StartsWith(temp, StringComparison.OrdinalIgnoreCase) && Directory.Exists(resolved))
+            Directory.Delete(resolved, recursive: true);
     }
 
     public WebApplicationFactory<Program> RequireFactory()

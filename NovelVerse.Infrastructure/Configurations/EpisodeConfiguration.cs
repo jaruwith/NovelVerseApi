@@ -25,6 +25,12 @@ public sealed class EpisodeConfiguration : IEntityTypeConfiguration<Episode>
         b.Property(x => x.DeletedAt).HasColumnName("deleted_at").HasColumnType("timestamptz");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
+        b.Property(x => x.ModerationVisibility).HasColumnName("moderation_visibility").HasConversion<string>()
+            .HasMaxLength(20).HasDefaultValue(NovelVerse.Domain.Enums.ModerationVisibility.Visible);
+        b.Property(x => x.ModerationUpdatedAt).HasColumnName("moderation_updated_at").HasColumnType("timestamptz");
+        b.Property(x => x.ModeratedByUserId).HasColumnName("moderated_by_user_id");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ModeratedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.ModerationVersion).HasColumnName("moderation_version").IsConcurrencyToken();
         b.Property(x => x.WordCount).HasColumnName("word_count").HasDefaultValue(0);
         b.HasIndex(x => new { x.StoryId, x.Slug }).IsUnique().HasFilter("deleted_at IS NULL");
         b.HasIndex(x => new { x.StoryId, x.EpisodeNumber }).IsUnique().HasFilter("deleted_at IS NULL");
@@ -34,5 +40,6 @@ public sealed class EpisodeConfiguration : IEntityTypeConfiguration<Episode>
         b.HasIndex(x => x.SortOrder);
         b.HasIndex(x => x.PublishedAt);
         b.HasIndex(x => new { x.StoryId, x.Status, x.Visibility, x.SortOrder });
+        b.HasIndex(x => new { x.StoryId, x.Status, x.Visibility, x.ModerationVisibility, x.PublishedAt });
     }
 }

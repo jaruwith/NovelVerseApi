@@ -31,9 +31,17 @@ if (app.Environment.IsDevelopment())
         .EnablePersistentAuthentication());
 }
 
-app.UseHttpsRedirection();
+// Local Browser E2E and the documented Development HTTP profile intentionally
+// run on plain localhost. Production retains HTTPS redirection.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

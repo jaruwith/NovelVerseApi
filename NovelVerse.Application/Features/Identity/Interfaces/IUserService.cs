@@ -13,4 +13,5 @@ public interface IUserService
         Guid userId,
         UpdateUserProfileRequest request,
         CancellationToken cancellationToken);
+    Task SetDevelopmentRoleAsync(Guid userId, NovelVerse.Domain.Enums.UserRole role, CancellationToken cancellationToken);
 }

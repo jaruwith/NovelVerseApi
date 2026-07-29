@@ -60,23 +60,18 @@ public sealed class Sprint03BNovelContentSmokeTests(PostgreSqlIdentityFixture fi
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(
             $"/api/v1/creator/stories/{story.Id}/episodes/{episode.Id}/publish", null)).StatusCode);
 
-        var imageOnly = await Replace(owner, contentUrl,
-            [new(EpisodeContentBlockType.Image, MediaAssetId: Guid.NewGuid()),
-             new(EpisodeContentBlockType.Divider)]);
-        Assert.Equal(0, imageOnly.WordCount);
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(
-            $"/api/v1/creator/stories/{story.Id}/episodes/{episode.Id}/publish", null)).StatusCode);
-
-        var imageId = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(contentUrl,
+            new ReplaceNovelContentRequest([
+                new(EpisodeContentBlockType.Image, MediaAssetId: Guid.NewGuid())
+            ]), Json)).StatusCode);
         var mixed = await Replace(owner, contentUrl,
         [
             new(EpisodeContentBlockType.Text, "  hello ภาษาไทย  "),
-            new(EpisodeContentBlockType.Image, MediaAssetId: imageId),
             new(EpisodeContentBlockType.Divider),
             new(EpisodeContentBlockType.Text, "second block")
         ]);
-        Assert.Equal([1, 2, 3, 4], mixed.Blocks.Select(x => x.SortOrder));
-        Assert.Equal([EpisodeContentBlockType.Text, EpisodeContentBlockType.Image,
+        Assert.Equal([1, 2, 3], mixed.Blocks.Select(x => x.SortOrder));
+        Assert.Equal([EpisodeContentBlockType.Text,
             EpisodeContentBlockType.Divider, EpisodeContentBlockType.Text],
             mixed.Blocks.Select(x => x.Type));
         Assert.Equal("hello ภาษาไทย", mixed.Blocks.First().TextContent);
@@ -141,9 +136,9 @@ public sealed class Sprint03BNovelContentSmokeTests(PostgreSqlIdentityFixture fi
                 $"/api/v1/creator/stories/{story.Id}/episodes/{episode.Id}/content",
                 new ReplaceNovelContentRequest([new(EpisodeContentBlockType.Text, "text")]), Json);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            (await owner.PostAsync(
-                $"/api/v1/creator/stories/{story.Id}/episodes/{episode.Id}/publish", null))
-                .EnsureSuccessStatusCode();
+            var publish = await owner.PostAsync(
+                $"/api/v1/creator/stories/{story.Id}/episodes/{episode.Id}/publish", null);
+            Assert.Equal(HttpStatusCode.Conflict, publish.StatusCode);
         }
         using var doc = JsonDocument.Parse(await fixture.RequireFactory().CreateClient()
             .GetStringAsync("/openapi/v1.json"));
@@ -152,6 +147,8 @@ public sealed class Sprint03BNovelContentSmokeTests(PostgreSqlIdentityFixture fi
             "/api/v1/creator/stories/{storyId}/episodes/{episodeId}/content", out _));
         Assert.True(paths.TryGetProperty(
             "/api/v1/stories/{creatorSlug}/{storySlug}/episodes/{episodeSlug}/content", out _));
+        Assert.True(paths.TryGetProperty(
+            "/api/v1/creator/stories/{storyId}/episodes/{episodeId}/video-content", out _));
     }
 
     private async Task<(HttpClient Client, string CreatorSlug)> Creator()

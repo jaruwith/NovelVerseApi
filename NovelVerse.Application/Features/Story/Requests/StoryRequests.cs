@@ -34,10 +34,13 @@ public sealed record CreatorStoryListRequest(
     int PageSize = 20);
 
 public sealed record PublicStoryListRequest(
+    string? Q = null,
     string? CategorySlug = null,
-    string? TagSlug = null,
+    string? Tag = null,
+    string? CreatorSlug = null,
     string? LanguageCode = null,
     ContentRating? ContentRating = null,
-    string Sort = "publishedAt",
+    StoryType? StoryType = null,
+    string Sort = "LATEST",
     int Page = 1,
     int PageSize = 20);

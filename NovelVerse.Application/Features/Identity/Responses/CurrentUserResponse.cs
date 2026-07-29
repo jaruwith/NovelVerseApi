@@ -8,4 +8,5 @@ public sealed record CurrentUserResponse(
     string DisplayName,
     string? CreatorSlug,
     DateTimeOffset? ActivatedAt,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    UserRole Role);

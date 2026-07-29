@@ -9,7 +9,11 @@ public sealed record NovelContentBlockResponse(
     string? TextContent,
     Guid? MediaAssetId,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? MediaUrl = null,
+    int? Width = null,
+    int? Height = null,
+    string? MimeType = null);
 
 public sealed record NovelContentResponse(
     Guid EpisodeId,

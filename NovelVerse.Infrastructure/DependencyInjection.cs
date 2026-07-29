@@ -8,6 +8,15 @@ using NovelVerse.Infrastructure.Queries;
 using NovelVerse.Application.Features.Story.Interfaces;
 using NovelVerse.Application.Features.Episode.Interfaces;
 using NovelVerse.Application.Features.NovelContent.Interfaces;
+using NovelVerse.Application.Features.Media;
+using NovelVerse.Application.Features.Media.Interfaces;
+using NovelVerse.Infrastructure.Storage;
+using NovelVerse.Application.Features.ComicPages.Interfaces;
+using NovelVerse.Application.Features.VideoContent.Interfaces;
+using NovelVerse.Application.Features.ReaderState;
+using NovelVerse.Application.Features.Moderation.Interfaces;
+using NovelVerse.Application.Features.Social;
+using NovelVerse.Application.Features.Engagement;
 
 namespace NovelVerse.Infrastructure;
 
@@ -31,6 +40,21 @@ public static class DependencyInjection
         services.AddScoped<IStoryUnitOfWork, StoryUnitOfWork>();
         services.AddScoped<IEpisodeQuery, EpisodeQuery>();
         services.AddScoped<INovelContentQuery, NovelContentQuery>();
+        services.Configure<MediaStorageOptions>(configuration.GetSection(MediaStorageOptions.SectionName));
+        services.AddScoped<IMediaAssetQuery, MediaAssetQuery>();
+        services.AddScoped<IMediaAssetUnitOfWork, MediaAssetUnitOfWork>();
+        services.AddSingleton<IMediaStorage, LocalMediaStorage>();
+        services.AddSingleton<IImageInspector, ImageSharpInspector>();
+        services.AddScoped<IComicPageQuery, ComicPageQuery>();
+        services.AddScoped<IVideoContentQuery, VideoContentQuery>();
+        services.AddScoped<IReaderStateQuery, ReaderStateQuery>();
+        services.AddScoped<IReaderStateUnitOfWork, ReaderStateUnitOfWork>();
+        services.AddScoped<IModerationRepository, ModerationRepository>();
+        services.AddScoped<ISocialEngagementService, SocialEngagementService>();
+        services.AddScoped<ISocialPrivacyService, SocialPrivacyService>();
+        services.AddScoped<IEngagementService, EngagementService>();
+        services.AddScoped<IEngagementMaintenanceService, EngagementMaintenanceService>();
+        services.AddSingleton(TimeProvider.System);
 
         return services;
     }

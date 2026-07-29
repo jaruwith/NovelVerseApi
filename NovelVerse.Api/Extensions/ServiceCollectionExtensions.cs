@@ -8,6 +8,11 @@ using NovelVerse.Api.Configuration;
 using NovelVerse.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Api.Middleware;
+using Microsoft.AspNetCore.Http.Features;
+using NovelVerse.Application.Features.Media;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+using System.Security.Claims;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -23,12 +28,38 @@ public static class ServiceCollectionExtensions
                 options.JsonSerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.CamelCase;
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
             });
+        services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+            options.SerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.CamelCase;
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
+        });
         services.Configure<MvcOptions>(_ => { });
+        var media = configuration.GetSection(MediaStorageOptions.SectionName)
+            .Get<MediaStorageOptions>() ?? new MediaStorageOptions();
+        services.Configure<FormOptions>(options =>
+            options.MultipartBodyLengthLimit = media.MaxFileSizeBytes + 500_000);
         services.AddControllers().ConfigureApplicationPartManager(manager =>
             manager.FeatureProviders.Add(new DevelopmentOnlyControllerFeatureProvider(environment.IsDevelopment())));
 
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
+        var cors = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
+        if (cors.AllowedOrigins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            throw new InvalidOperationException("Cors:AllowedOrigins must contain only absolute HTTP or HTTPS origins.");
+        }
+        services.AddCors(options => options.AddPolicy(CorsOptions.LocalFrontendPolicy, policy =>
+        {
+            if (cors.AllowedOrigins.Length > 0)
+            {
+                policy.WithOrigins(cors.AllowedOrigins)
+                    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                    .WithHeaders("Authorization", "Content-Type", "Accept")
+                    .AllowCredentials();
+            }
+        }));
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
             ?? throw new InvalidOperationException("JWT configuration is required.");
         if (jwt.SigningKey.Length < 32) throw new InvalidOperationException("JWT signing key must contain at least 32 characters.");
@@ -58,7 +89,41 @@ public static class ServiceCollectionExtensions
                     "Forbidden", "forbidden", "Access to this resource is forbidden.")
             };
         });
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+            options.AddPolicy("ModeratorOnly", policy => policy.RequireRole("MODERATOR")));
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, token) =>
+            {
+                context.HttpContext.Response.ContentType = "application/problem+json";
+                var problem = new ProblemDetails
+                {
+                    Status = 429, Title = "Too many requests",
+                    Detail = "Engagement requests are temporarily rate limited.",
+                    Instance = context.HttpContext.Request.Path,
+                    Extensions = { ["errorCode"] = "rate_limit_exceeded" }
+                };
+                await context.HttpContext.Response.WriteAsync(
+                    JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)), token);
+            };
+            static string Actor(HttpContext c) =>
+                c.User.FindFirstValue("sub") ??
+                c.Request.Cookies["nv_engagement"] ??
+                c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            options.AddPolicy("engagement-start", context =>
+                RateLimitPartition.GetFixedWindowLimiter("start:" + Actor(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            options.AddPolicy("engagement-activity", context =>
+                RateLimitPartition.GetFixedWindowLimiter("activity:" + Actor(context) + ":" + context.Request.RouteValues["sessionId"],
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            options.AddPolicy("social-mutation", context =>
+                RateLimitPartition.GetFixedWindowLimiter("social:" + Actor(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+        });
 
         services.Configure<ApiBehaviorOptions>(options =>
         {

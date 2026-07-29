@@ -12,6 +12,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         b.ToTable("users"); b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(40);
+        b.Property(x => x.Role).HasColumnName("role").HasConversion<string>().HasMaxLength(20)
+            .HasDefaultValue(UserRole.User);
         b.Property(x => x.ActivatedAt).HasColumnName("activated_at").HasColumnType("timestamptz");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
@@ -34,6 +36,12 @@ public sealed class UserProfileConfiguration : IEntityTypeConfiguration<UserProf
         b.Property(x => x.AvatarMediaAssetId).HasColumnName("avatar_media_asset_id");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
+        b.Property(x => x.ModerationVisibility).HasColumnName("moderation_visibility").HasConversion<string>()
+            .HasMaxLength(20).HasDefaultValue(ModerationVisibility.Visible);
+        b.Property(x => x.ModerationUpdatedAt).HasColumnName("moderation_updated_at").HasColumnType("timestamptz");
+        b.Property(x => x.ModeratedByUserId).HasColumnName("moderated_by_user_id");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ModeratedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.ModerationVersion).HasColumnName("moderation_version").IsConcurrencyToken();
     }
 }
 

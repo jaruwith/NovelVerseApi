@@ -13,6 +13,7 @@ using NovelVerse.Application.Features.Identity.Requests;
 using NovelVerse.Application.Features.Identity.Responses;
 using NovelVerse.Application.Features.Story.Requests;
 using NovelVerse.Application.Features.Story.Responses;
+using NovelVerse.Application.Features.VideoContent.Requests;
 using NovelVerse.Domain.Enums;
 using NovelVerse.Infrastructure.Persistence;
 
@@ -31,9 +32,9 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         var (other, _, _) = await Creator(true);
         var category = await Category();
         var story = await CreateStory(owner, new("Episode Story", Synopsis: "Ready",
-            CategoryIds: [category], StoryType: StoryType.Comic,
+            CategoryIds: [category], StoryType: StoryType.Video,
             ReadingMode: ReadingMode.RightToLeft));
-        Assert.Equal(StoryType.Comic, story.StoryType);
+        Assert.Equal(StoryType.Video, story.StoryType);
         Assert.Equal(ReadingMode.RightToLeft, story.ReadingMode);
 
         const string thaiTitle = "ตอนที่ หนึ่ง";
@@ -61,7 +62,7 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         var typeChange = await owner.PutAsJsonAsync($"/api/v1/creator/stories/{story.Id}",
             new UpdateStoryRequest(story.Title, story.Slug, story.Synopsis, story.LanguageCode,
                 story.Visibility, story.ContentRating, null, [category], [],
-                StoryType.Video, ReadingMode.Vertical), Json);
+                StoryType.Comic, ReadingMode.Vertical), Json);
         Assert.Equal(HttpStatusCode.Conflict, typeChange.StatusCode);
 
         var missing = await owner.PostAsJsonAsync($"/api/v1/creator/stories/{story.Id}/episodes/reorder",
@@ -80,8 +81,12 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         Assert.Equal([1, 2], reordered.Select(x => x.SortOrder));
         Assert.Equal([2, 1], reordered.Select(x => x.EpisodeNumber));
 
+        await SaveVideo(owner, story.Id, first.Id);
+        await SaveVideo(owner, story.Id, second.Id);
         first = await Transition(owner, story.Id, first.Id, "publish");
+        AssertSameDatabaseTimestamp(first.UpdatedAt, await StoryUpdatedAt(story.Id));
         second = await Transition(owner, story.Id, second.Id, "publish");
+        AssertSameDatabaseTimestamp(second.UpdatedAt, await StoryUpdatedAt(story.Id));
         var slugChange = await owner.PutAsJsonAsync(
             $"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}",
             new UpdateEpisodeRequest(first.Title, "forbidden", 1, 2, first.Visibility), Json);
@@ -98,12 +103,16 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
             $"/api/v1/stories/{creatorSlug}/{story.Slug}/episodes/{second.Slug}", Json);
         Assert.Equal(second.Id, directUnlisted!.Id);
 
-        await Transition(owner, story.Id, first.Id, "archive");
+        var archivedEpisode = await Transition(owner, story.Id, first.Id, "archive");
+        AssertSameDatabaseTimestamp(archivedEpisode.UpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(
             $"/api/v1/stories/{creatorSlug}/{story.Slug}/episodes/{first.Slug}")).StatusCode);
         var restored = await Transition(owner, story.Id, first.Id, "restore");
+        AssertSameDatabaseTimestamp(restored.UpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(EpisodeStatus.Draft, restored.Status);
         await owner.DeleteAsync($"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}");
+        var deletedEpisodeUpdatedAt = await EpisodeUpdatedAt(first.Id);
+        AssertSameDatabaseTimestamp(deletedEpisodeUpdatedAt, await StoryUpdatedAt(story.Id));
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(
             $"/api/v1/creator/stories/{story.Id}/episodes/{first.Id}")).StatusCode);
 
@@ -178,4 +187,27 @@ public sealed class Sprint03AEpisodeSmokeTests(PostgreSqlIdentityFixture fixture
         var r = await c.PostAsync($"/api/v1/creator/stories/{story}/episodes/{episode}/{action}", null); r.EnsureSuccessStatusCode();
         return (await r.Content.ReadFromJsonAsync<CreatorEpisodeResponse>(Json))!;
     }
+
+    private async Task<DateTimeOffset> StoryUpdatedAt(Guid storyId)
+    {
+        await using var scope = fixture.RequireFactory().Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>().Stories
+            .Where(x => x.Id == storyId).Select(x => x.UpdatedAt).SingleAsync();
+    }
+
+    private async Task<DateTimeOffset> EpisodeUpdatedAt(Guid episodeId)
+    {
+        await using var scope = fixture.RequireFactory().Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>().Episodes
+            .Where(x => x.Id == episodeId).Select(x => x.UpdatedAt).SingleAsync();
+    }
+
+    private static void AssertSameDatabaseTimestamp(DateTimeOffset expected, DateTimeOffset actual) =>
+        Assert.InRange((expected - actual).Duration(), TimeSpan.Zero, TimeSpan.FromTicks(10));
+
+    private static async Task SaveVideo(HttpClient client, Guid storyId, Guid episodeId) =>
+        (await client.PutAsJsonAsync(
+            $"/api/v1/creator/stories/{storyId}/episodes/{episodeId}/video-content",
+            new ReplaceVideoContentRequest("https://youtu.be/dQw4w9WgXcQ", null), Json))
+        .EnsureSuccessStatusCode();
 }

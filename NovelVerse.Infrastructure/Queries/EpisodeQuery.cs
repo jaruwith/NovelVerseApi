@@ -18,7 +18,8 @@ public sealed class EpisodeQuery(NovelVerseDbContext db) : IEpisodeQuery
         db.Stories.Include(x => x.Episodes).SingleOrDefaultAsync(x =>
             x.Id == storyId && x.CreatorUserId == userId && x.DeletedAt == null, ct);
     public Task<Episode?> FindOwnedAsync(Guid userId, Guid storyId, Guid episodeId, CancellationToken ct) =>
-        db.Episodes.Include(x => x.Story).Include(x => x.ContentBlocks)
+        db.Episodes.Include(x => x.Story).Include(x => x.ContentBlocks).Include(x => x.ComicPages)
+            .Include(x => x.VideoContent)
             .SingleOrDefaultAsync(x => x.Id == episodeId && x.StoryId == storyId &&
             x.DeletedAt == null && x.Story.CreatorUserId == userId && x.Story.DeletedAt == null, ct);
     public Task<bool> SlugExistsAsync(Guid storyId, string slug, Guid? exceptId, CancellationToken ct) =>
@@ -43,15 +44,19 @@ public sealed class EpisodeQuery(NovelVerseDbContext db) : IEpisodeQuery
     {
         var q = PublicBase(creatorSlug, storySlug).Where(x => x.Visibility == EpisodeVisibility.Public);
         var total = await q.LongCountAsync(ct);
-        return (await q.OrderBy(x => x.SortOrder).ThenBy(x => x.EpisodeNumber).Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
+        return (await q.OrderBy(x => x.SortOrder).ThenBy(x => x.EpisodeNumber).ThenBy(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
     }
     public Task<bool> PublishedStoryExistsAsync(string creatorSlug, string storySlug, CancellationToken ct) =>
         db.Stories.AsNoTracking().AnyAsync(x => x.Slug == storySlug && x.Status == StoryStatus.Published &&
-            x.DeletedAt == null && db.UserProfiles.Any(p => p.UserId == x.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
+            x.DeletedAt == null && x.ModerationVisibility == ModerationVisibility.Visible &&
+            db.UserProfiles.Any(p => p.UserId == x.CreatorUserId && p.CreatorSlug == creatorSlug), ct);
     public Task<Episode?> PublicDetailAsync(string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
         PublicBase(creatorSlug, storySlug).SingleOrDefaultAsync(x => x.Slug == episodeSlug, ct);
     private IQueryable<Episode> PublicBase(string creatorSlug, string storySlug) =>
         db.Episodes.AsNoTracking().Where(x => x.Status == EpisodeStatus.Published && x.DeletedAt == null &&
-            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null && x.Story.Slug == storySlug &&
+            x.ModerationVisibility == ModerationVisibility.Visible &&
+            x.Story.Status == StoryStatus.Published && x.Story.DeletedAt == null &&
+            x.Story.ModerationVisibility == ModerationVisibility.Visible && x.Story.Slug == storySlug &&
             db.UserProfiles.Any(p => p.UserId == x.Story.CreatorUserId && p.CreatorSlug == creatorSlug));
 }

@@ -77,7 +77,11 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
         Transition(u, s, e, x => x.Publish(DateTimeOffset.UtcNow,
             x.Story.StoryType == StoryType.Novel,
             x.ContentBlocks.Any(block => block.BlockType == EpisodeContentBlockType.Text &&
-                                         !string.IsNullOrWhiteSpace(block.TextContent))), ct);
+                                         !string.IsNullOrWhiteSpace(block.TextContent)),
+            x.Story.StoryType == StoryType.Comic,
+            x.ComicPages.Count > 0,
+            x.Story.StoryType == StoryType.Video,
+            x.VideoContent is not null), ct);
     public Task<CreatorEpisodeResponse> ArchiveAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Archive(DateTimeOffset.UtcNow), ct);
     public Task<CreatorEpisodeResponse> RestoreAsync(Guid u, Guid s, Guid e, CancellationToken ct) => Transition(u, s, e, x => x.Restore(DateTimeOffset.UtcNow), ct);
 
@@ -100,7 +104,10 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
         _ = await unitOfWork.ExecuteAsync(async token =>
         {
             await RequireCreator(userId, token); var episode = await Owned(userId, storyId, episodeId, token);
-            episode.Delete(DateTimeOffset.UtcNow); return true;
+            var now = DateTimeOffset.UtcNow;
+            episode.Delete(now);
+            episode.Story.Touch(now);
+            return true;
         }, ct);
 
     public async Task<PagedResponse<PublicEpisodeResponse>> PublicListAsync(string creatorSlug, string storySlug, int page, int pageSize, CancellationToken ct)
@@ -117,7 +124,14 @@ public sealed class EpisodeService(IEpisodeQuery query, IStoryUnitOfWork unitOfW
             throw new NotFoundException("Episode was not found."));
 
     private Task<CreatorEpisodeResponse> Transition(Guid u, Guid s, Guid e, Action<Domain.Entities.Episode> action, CancellationToken ct) =>
-        unitOfWork.ExecuteAsync(async token => { await RequireCreator(u, token); var episode = await Owned(u, s, e, token); action(episode); return Map(episode); }, ct);
+        unitOfWork.ExecuteAsync(async token =>
+        {
+            await RequireCreator(u, token);
+            var episode = await Owned(u, s, e, token);
+            action(episode);
+            episode.Story.Touch(episode.UpdatedAt);
+            return Map(episode);
+        }, ct);
 
     private async Task RequireCreator(Guid id, CancellationToken ct)
     {

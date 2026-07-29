@@ -6,6 +6,7 @@ using NovelVerse.Application.Features.Story.Responses;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
 using StoryEntity = NovelVerse.Domain.Entities.Story;
+using System.Text.RegularExpressions;
 
 namespace NovelVerse.Application.Features.Story.Services;
 
@@ -155,16 +156,29 @@ public sealed class StoryService(IStoryQuery query, IStoryUnitOfWork unitOfWork)
         {
             throw Field(nameof(request.LanguageCode), "LanguageCode must be one of: th, en.");
         }
-        if (request.Sort is not ("publishedAt" or "updatedAt"))
+        var q = NormalizeSearch(request.Q);
+        var normalizedSort = request.Sort.Trim().ToUpperInvariant();
+        if (normalizedSort.Length == 0) normalizedSort = q is null ? "LATEST" : "RELEVANCE";
+        if (normalizedSort is not ("LATEST" or "UPDATED" or "RELEVANCE"))
         {
-            throw Field(nameof(request.Sort), "Sort must be publishedAt or updatedAt.");
+            throw Field(nameof(request.Sort), "Sort must be LATEST, UPDATED, or RELEVANCE.");
         }
+        if (normalizedSort == "RELEVANCE" && q is null)
+            throw Field(nameof(request.Sort), "RELEVANCE requires a non-empty q.");
+        if (q?.Length > 100) throw Field(nameof(request.Q), "Q must not exceed 100 characters.");
 
         var (items, total) = await query.PublicListAsync(
-            request.CategorySlug, request.TagSlug, request.LanguageCode, request.ContentRating,
-            request.Sort == "updatedAt", request.Page, request.PageSize, ct);
+            q, TrimOrNull(request.CategorySlug), TrimOrNull(request.Tag)?.ToLowerInvariant(),
+            TrimOrNull(request.CreatorSlug), request.LanguageCode?.Trim().ToLowerInvariant(),
+            request.ContentRating, request.StoryType, normalizedSort, request.Page, request.PageSize, ct);
         return PagedResponse<PublicStoryResponse>.Create(
             items, request.Page, request.PageSize, total);
+    }
+
+    private static string? NormalizeSearch(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return Regex.Replace(value.Trim(), @"\s+", " ").ToLowerInvariant();
     }
 
     public async Task<PublicStoryResponse> GetPublicAsync(
