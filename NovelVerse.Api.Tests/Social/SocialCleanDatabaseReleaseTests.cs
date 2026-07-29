@@ -1,0 +1,795 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using NovelVerse.Application.Features.Social;
+using NovelVerse.Infrastructure;
+using NovelVerse.Infrastructure.Persistence;
+using Testcontainers.PostgreSql;
+using Xunit.Abstractions;
+
+namespace NovelVerse.Api.Tests.Social;
+
+public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
+{
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task EmptyDatabaseSupportsReleaseApiSocialLifecycleAndModerationRetention()
+    {
+        var runId = Guid.NewGuid().ToString("N")[..10];
+        var repositoryRoot = FindRepositoryRoot();
+        var apiProject = Path.Combine(repositoryRoot, "NovelVerse.Api", "NovelVerse.Api.csproj");
+        var apiAssembly = Path.Combine(repositoryRoot, "NovelVerse.Api", "bin", "Release", "net10.0", "NovelVerse.Api.dll");
+        var smokeScript = Path.Combine(repositoryRoot, "scripts", "smoke-local-vertical-slice.ps1");
+        Assert.True(File.Exists(apiProject), $"API project was not found: {apiProject}");
+        Assert.True(File.Exists(apiAssembly), $"Release API assembly was not found: {apiAssembly}");
+        Assert.True(File.Exists(smokeScript), $"API smoke script was not found: {smokeScript}");
+
+        output.WriteLine($"API project: {apiProject}");
+        output.WriteLine($"Release API assembly: {apiAssembly}");
+        output.WriteLine($"Smoke script: {smokeScript}");
+
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine")
+            .WithDatabase($"novelverse_social_clean_{runId}")
+            .WithUsername("novelverse_clean")
+            .WithPassword($"clean-proof-{Guid.NewGuid():N}")
+            .Build();
+
+        Process? api = null;
+        Task<string>? apiStdout = null;
+        Task<string>? apiStderr = null;
+        var temporaryRoot = Path.Combine(Path.GetTempPath(), $"novelverse-social-clean-{runId}");
+        Directory.CreateDirectory(temporaryRoot);
+
+        try
+        {
+            await postgres.StartAsync();
+            output.WriteLine($"Disposable PostgreSQL container: {postgres.Name}");
+            output.WriteLine($"Disposable database: novelverse_social_clean_{runId} (credentials masked)");
+
+            await AssertDatabaseIsEmpty(postgres.GetConnectionString());
+
+            var options = new DbContextOptionsBuilder<NovelVerseDbContext>()
+                .UseNpgsql(postgres.GetConnectionString())
+                .Options;
+            var migrationTimer = Stopwatch.StartNew();
+            await using (var migrationDb = new NovelVerseDbContext(options))
+            {
+                await migrationDb.Database.MigrateAsync();
+                var applied = (await migrationDb.Database.GetAppliedMigrationsAsync()).ToArray();
+                var pending = (await migrationDb.Database.GetPendingMigrationsAsync()).ToArray();
+                migrationTimer.Stop();
+
+                Assert.Equal(12, applied.Length);
+                Assert.Equal("20260728112200_AddSocialEngagementFoundation", applied[^1]);
+                Assert.Equal(1, applied.Count(x => x == "20260728112200_AddSocialEngagementFoundation"));
+                Assert.Empty(pending);
+                output.WriteLine($"Migrations: {applied.Length}; final: {applied[^1]}; duration: {migrationTimer.Elapsed}");
+            }
+
+            await AssertSocialSchema(postgres.GetConnectionString());
+            output.WriteLine("Schema: social tables, primary keys, restrictive foreign keys, unique/count/privacy indexes, and absence of counter columns verified.");
+
+            var port = ReserveLoopbackPort();
+            var baseAddress = new Uri($"http://127.0.0.1:{port}");
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                WorkingDirectory = Path.GetDirectoryName(apiAssembly)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            startInfo.ArgumentList.Add(apiAssembly);
+            startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+            startInfo.Environment["DOTNET_ENVIRONMENT"] = "Development";
+            startInfo.Environment["ASPNETCORE_URLS"] = baseAddress.ToString().TrimEnd('/');
+            startInfo.Environment["ConnectionStrings__NovelVerse"] = postgres.GetConnectionString();
+            startInfo.Environment["Jwt__Issuer"] = "NovelVerse.Api";
+            startInfo.Environment["Jwt__Audience"] = "NovelVerse.Client";
+            startInfo.Environment["Jwt__SigningKey"] = $"clean-database-release-proof-{Guid.NewGuid():N}";
+            startInfo.Environment["MediaStorage__LocalRoot"] = Path.Combine(temporaryRoot, "media");
+            startInfo.Environment["Logging__EventLog__LogLevel__Default"] = "None";
+
+            api = Process.Start(startInfo) ?? throw new InvalidOperationException("Release API process did not start.");
+            apiStdout = api.StandardOutput.ReadToEndAsync();
+            apiStderr = api.StandardError.ReadToEndAsync();
+            output.WriteLine($"Startup command: dotnet \"{apiAssembly}\"");
+            output.WriteLine($"Release API PID: {api.Id}; URL: {baseAddress}; environment: Development");
+            output.WriteLine($"Database host: disposable Testcontainers PostgreSQL; database: novelverse_social_clean_{runId}");
+
+            using var client = new HttpClient { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(15) };
+            await AssertStableHealth(client, api);
+            output.WriteLine("Health: 5 consecutive HTTP 200 responses across the bounded readiness window.");
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/openapi/v1.json")).StatusCode);
+            await RunSmokeScript(repositoryRoot, smokeScript, baseAddress, api);
+
+            var creator = await CreateActivatedUser(client, runId, "creator-a", "Clean Proof Creator A");
+            var ordinaryUser = await CreateActivatedUser(client, runId, "user-b", "Clean Proof User B");
+            var moderator = await CreateActivatedUser(client, runId, "moderator", "Clean Proof Moderator");
+            await SetModeratorRole(client, moderator.UserId);
+            moderator = await SignIn(client, moderator.ProviderSubject, moderator.Email, moderator.DisplayName);
+
+            var story = await CreatePublishedStory(client, creator, runId);
+            var creatorProfileId = await Scalar<Guid>(
+                postgres.GetConnectionString(),
+                """SELECT "id" FROM "user_profiles" WHERE "user_id" = @userId""",
+                new NpgsqlParameter("userId", creator.UserId));
+
+            var originalStoryUpdatedAt = await Scalar<DateTimeOffset>(
+                postgres.GetConnectionString(),
+                """SELECT "updated_at" FROM "stories" WHERE "id" = @storyId""",
+                new NpgsqlParameter("storyId", story.StoryId));
+            var engagementBefore = await EngagementRowCount(postgres.GetConnectionString());
+            var moderationBefore = await Scalar<long>(postgres.GetConnectionString(), "SELECT count(*) FROM moderation_audits");
+
+            await AssertLikeLifecycle(client, ordinaryUser, story.StoryId, postgres.GetConnectionString());
+            await AssertFollowLifecycle(
+                client,
+                ordinaryUser,
+                creator.CreatorSlug,
+                creatorProfileId,
+                postgres.GetConnectionString());
+            await AssertSelfFollow(client, creator, creatorProfileId, postgres.GetConnectionString());
+
+            Assert.Equal(originalStoryUpdatedAt, await Scalar<DateTimeOffset>(
+                postgres.GetConnectionString(),
+                """SELECT "updated_at" FROM "stories" WHERE "id" = @storyId""",
+                new NpgsqlParameter("storyId", story.StoryId)));
+            Assert.Equal(engagementBefore, await EngagementRowCount(postgres.GetConnectionString()));
+            Assert.Equal(moderationBefore, await Scalar<long>(postgres.GetConnectionString(), "SELECT count(*) FROM moderation_audits"));
+
+            await AssertModerationRetention(
+                client,
+                ordinaryUser,
+                moderator,
+                creator,
+                story,
+                creatorProfileId,
+                postgres.GetConnectionString());
+            await AssertPrivacyCleanupAndDeletionOrdering(
+                client,
+                runId,
+                ordinaryUser,
+                creator,
+                story,
+                creatorProfileId,
+                postgres.GetConnectionString());
+
+            Assert.False(api.HasExited);
+            output.WriteLine("Release API social lifecycle, self-follow, moderation retention, privacy cleanup, and side-effect assertions passed.");
+        }
+        catch
+        {
+            if (api is not null)
+            {
+                output.WriteLine($"API exited: {api.HasExited}; exit code: {(api.HasExited ? api.ExitCode : null)}");
+                if (api.HasExited && apiStdout is not null)
+                    output.WriteLine($"API stdout:{Environment.NewLine}{await apiStdout}");
+                if (api.HasExited && apiStderr is not null)
+                    output.WriteLine($"API stderr:{Environment.NewLine}{await apiStderr}");
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (api is not null)
+                await StopProcess(api);
+            if (apiStdout is not null)
+                _ = await apiStdout.WaitAsync(TimeSpan.FromSeconds(10));
+            if (apiStderr is not null)
+                _ = await apiStderr.WaitAsync(TimeSpan.FromSeconds(10));
+
+            if (Directory.Exists(temporaryRoot))
+                Directory.Delete(temporaryRoot, recursive: true);
+        }
+
+        Assert.True(api?.HasExited);
+        output.WriteLine("Release API exited and disposable proof resources were released.");
+    }
+
+    private static async Task AssertDatabaseIsEmpty(string connectionString)
+    {
+        Assert.Equal(0L, await Scalar<long>(
+            connectionString,
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"));
+        Assert.True(await Scalar<bool>(
+            connectionString,
+            """SELECT to_regclass('public."__EFMigrationsHistory"') IS NULL"""));
+    }
+
+    private static async Task AssertSocialSchema(string connectionString)
+    {
+        Assert.True(await TableExists(connectionString, "story_likes"));
+        Assert.True(await TableExists(connectionString, "creator_follows"));
+        Assert.True(await ConstraintExists(connectionString, "story_likes", "PK_story_likes", "p"));
+        Assert.True(await ConstraintExists(connectionString, "creator_follows", "PK_creator_follows", "p"));
+
+        foreach (var constraint in new[]
+        {
+            ("story_likes", "FK_story_likes_stories_StoryId"),
+            ("story_likes", "FK_story_likes_users_UserId"),
+            ("creator_follows", "FK_creator_follows_user_profiles_CreatorProfileId"),
+            ("creator_follows", "FK_creator_follows_users_FollowerUserId")
+        })
+        {
+            Assert.True(await ForeignKeyIsRestrictive(connectionString, constraint.Item1, constraint.Item2));
+        }
+
+        Assert.True(await IndexMatches(connectionString, "story_likes", "IX_story_likes_UserId_StoryId", unique: true));
+        Assert.True(await IndexMatches(connectionString, "story_likes", "IX_story_likes_StoryId", unique: false));
+        Assert.True(await IndexMatches(connectionString, "creator_follows", "IX_creator_follows_FollowerUserId_CreatorProfileId", unique: true));
+        Assert.True(await IndexMatches(connectionString, "creator_follows", "IX_creator_follows_CreatorProfileId", unique: false));
+        Assert.True(await IndexMatches(connectionString, "creator_follows", "IX_creator_follows_FollowerUserId", unique: false));
+
+        Assert.False(await ColumnExists(connectionString, "stories", "like_count"));
+        Assert.False(await ColumnExists(connectionString, "user_profiles", "follower_count"));
+        Assert.False(await Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = 'creator_follows' AND c.contype = 'c' AND pg_get_constraintdef(c.oid) ILIKE '%FollowerUserId%CreatorProfileId%')"));
+    }
+
+    private static async Task AssertLikeLifecycle(
+        HttpClient client,
+        TestUser actor,
+        Guid storyId,
+        string connectionString)
+    {
+        Authorize(client, actor.AccessToken);
+        Assert.False(await ReadState(client, $"/api/v1/social/stories/{storyId}/like-state"));
+        Assert.Equal(0L, await RelationshipCount(connectionString, "story_likes", "UserId", actor.UserId, "StoryId", storyId));
+
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/stories/{storyId}/like"));
+        Assert.Equal(1L, await RelationshipCount(connectionString, "story_likes", "UserId", actor.UserId, "StoryId", storyId));
+        Assert.Equal(1L, await Scalar<long>(connectionString, """SELECT count(*) FROM "story_likes" WHERE "StoryId" = @targetId""", new NpgsqlParameter("targetId", storyId)));
+        Assert.True(await ReadState(client, $"/api/v1/social/stories/{storyId}/like-state"));
+
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/stories/{storyId}/like"));
+        Assert.Equal(1L, await RelationshipCount(connectionString, "story_likes", "UserId", actor.UserId, "StoryId", storyId));
+
+        Assert.False(await Mutate(client, HttpMethod.Delete, $"/api/v1/stories/{storyId}/like"));
+        Assert.Equal(0L, await RelationshipCount(connectionString, "story_likes", "UserId", actor.UserId, "StoryId", storyId));
+        Assert.False(await ReadState(client, $"/api/v1/social/stories/{storyId}/like-state"));
+
+        Assert.False(await Mutate(client, HttpMethod.Delete, $"/api/v1/stories/{storyId}/like"));
+        Assert.Equal(0L, await Scalar<long>(connectionString, """SELECT count(*) FROM "story_likes" WHERE "StoryId" = @targetId""", new NpgsqlParameter("targetId", storyId)));
+    }
+
+    private static async Task AssertFollowLifecycle(
+        HttpClient client,
+        TestUser actor,
+        string creatorSlug,
+        Guid creatorProfileId,
+        string connectionString)
+    {
+        Authorize(client, actor.AccessToken);
+        Assert.False(await ReadState(client, $"/api/v1/social/creators/by-slug/{creatorSlug}/follow-state"));
+        Assert.Equal(0L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", actor.UserId, "CreatorProfileId", creatorProfileId));
+
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/creators/{creatorProfileId}/follow"));
+        Assert.Equal(1L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", actor.UserId, "CreatorProfileId", creatorProfileId));
+        Assert.Equal(1L, await Scalar<long>(connectionString, """SELECT count(*) FROM "creator_follows" WHERE "CreatorProfileId" = @targetId""", new NpgsqlParameter("targetId", creatorProfileId)));
+
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/creators/{creatorProfileId}/follow"));
+        Assert.Equal(1L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", actor.UserId, "CreatorProfileId", creatorProfileId));
+
+        Assert.False(await Mutate(client, HttpMethod.Delete, $"/api/v1/creators/{creatorProfileId}/follow"));
+        Assert.Equal(0L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", actor.UserId, "CreatorProfileId", creatorProfileId));
+
+        Assert.False(await Mutate(client, HttpMethod.Delete, $"/api/v1/creators/{creatorProfileId}/follow"));
+        Assert.Equal(0L, await Scalar<long>(connectionString, """SELECT count(*) FROM "creator_follows" WHERE "CreatorProfileId" = @targetId""", new NpgsqlParameter("targetId", creatorProfileId)));
+    }
+
+    private static async Task AssertSelfFollow(
+        HttpClient client,
+        TestUser creator,
+        Guid creatorProfileId,
+        string connectionString)
+    {
+        Authorize(client, creator.AccessToken);
+        var response = await client.PutAsync($"/api/v1/creators/{creatorProfileId}/follow", null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal(0L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", creator.UserId, "CreatorProfileId", creatorProfileId));
+    }
+
+    private static async Task AssertModerationRetention(
+        HttpClient client,
+        TestUser actor,
+        TestUser moderator,
+        TestUser creator,
+        TestStory story,
+        Guid creatorProfileId,
+        string connectionString)
+    {
+        Authorize(client, actor.AccessToken);
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/stories/{story.StoryId}/like"));
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/creators/{creatorProfileId}/follow"));
+
+        Authorize(client, moderator.AccessToken);
+        await Moderation(client, "hide", "STORY", story.StoryId);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/stories/{creator.CreatorSlug}/{story.StorySlug}")).StatusCode);
+        Assert.Equal(1L, await RelationshipCount(connectionString, "story_likes", "UserId", actor.UserId, "StoryId", story.StoryId));
+        Authorize(client, actor.AccessToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/social/stories/{story.StoryId}/like-state")).StatusCode);
+
+        Authorize(client, moderator.AccessToken);
+        await Moderation(client, "restore", "STORY", story.StoryId);
+        Authorize(client, actor.AccessToken);
+        Assert.True(await ReadState(client, $"/api/v1/social/stories/{story.StoryId}/like-state"));
+
+        Authorize(client, moderator.AccessToken);
+        await Moderation(client, "hide", "USER", creator.UserId);
+        Assert.Equal(1L, await RelationshipCount(connectionString, "creator_follows", "FollowerUserId", actor.UserId, "CreatorProfileId", creatorProfileId));
+        Authorize(client, actor.AccessToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/social/creators/by-slug/{creator.CreatorSlug}/follow-state")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/stories/{creator.CreatorSlug}/{story.StorySlug}")).StatusCode);
+
+        Authorize(client, moderator.AccessToken);
+        await Moderation(client, "restore", "USER", creator.UserId);
+        Authorize(client, actor.AccessToken);
+        Assert.True(await ReadState(client, $"/api/v1/social/creators/by-slug/{creator.CreatorSlug}/follow-state"));
+    }
+
+    private static async Task AssertPrivacyCleanupAndDeletionOrdering(
+        HttpClient client,
+        string runId,
+        TestUser deletingUser,
+        TestUser deletingCreator,
+        TestStory story,
+        Guid deletingCreatorProfileId,
+        string connectionString)
+    {
+        var preservedCreator = await CreateActivatedUser(
+            client,
+            runId,
+            "privacy-creator",
+            "Clean Proof Preserved Creator");
+        var preservedUser = await CreateActivatedUser(
+            client,
+            runId,
+            "privacy-user",
+            "Clean Proof Preserved User");
+        var preservedProfileId = await Scalar<Guid>(
+            connectionString,
+            """SELECT "id" FROM "user_profiles" WHERE "user_id" = @userId""",
+            new NpgsqlParameter("userId", preservedCreator.UserId));
+
+        Authorize(client, preservedUser.AccessToken);
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/stories/{story.StoryId}/like"));
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/creators/{deletingCreatorProfileId}/follow"));
+        Assert.True(await Mutate(client, HttpMethod.Put, $"/api/v1/creators/{preservedProfileId}/follow"));
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:NovelVerse"] = connectionString
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddInfrastructure(configuration);
+        await using var provider = services.BuildServiceProvider();
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var privacy = scope.ServiceProvider.GetRequiredService<ISocialPrivacyService>();
+            Assert.IsType<SocialPrivacyService>(privacy);
+            Assert.Equal(
+                new SocialPrivacyResult(1, 1, 0),
+                await privacy.UnlinkUserAsync(deletingUser.UserId));
+            Assert.Equal(
+                new SocialPrivacyResult(0, 0, 0),
+                await privacy.UnlinkUserAsync(deletingUser.UserId));
+
+            var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
+            Assert.Equal(1, await db.StoryLikes.CountAsync(x =>
+                x.UserId == preservedUser.UserId &&
+                x.StoryId == story.StoryId));
+            Assert.Equal(1, await db.CreatorFollows.CountAsync(x =>
+                x.FollowerUserId == preservedUser.UserId &&
+                x.CreatorProfileId == preservedProfileId));
+            Assert.Equal(1, await db.CreatorFollows.CountAsync(x =>
+                x.FollowerUserId == preservedUser.UserId &&
+                x.CreatorProfileId == deletingCreatorProfileId));
+            Assert.Equal(1, await db.Users
+                .Where(x => x.Id == deletingUser.UserId)
+                .ExecuteDeleteAsync());
+        }
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var result = await scope.ServiceProvider
+                .GetRequiredService<ISocialPrivacyService>()
+                .UnlinkUserAsync(deletingCreator.UserId);
+            db.UserProfiles.Remove(await db.UserProfiles.SingleAsync(x =>
+                x.Id == deletingCreatorProfileId));
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            Assert.Equal(new SocialPrivacyResult(0, 0, 1), result);
+            Assert.False(await db.UserProfiles.AnyAsync(x =>
+                x.Id == deletingCreatorProfileId));
+            Assert.Equal(1, await db.CreatorFollows.CountAsync(x =>
+                x.FollowerUserId == preservedUser.UserId &&
+                x.CreatorProfileId == preservedProfileId));
+            Assert.Equal(
+                new SocialPrivacyResult(0, 0, 0),
+                await scope.ServiceProvider
+                    .GetRequiredService<ISocialPrivacyService>()
+                    .UnlinkUserAsync(deletingCreator.UserId));
+        }
+
+        Assert.Equal(0L, await Scalar<long>(
+            connectionString,
+            """
+            SELECT count(*)
+            FROM creator_follows follows
+            LEFT JOIN users follower ON follower.id = follows."FollowerUserId"
+            LEFT JOIN user_profiles profile ON profile.id = follows."CreatorProfileId"
+            WHERE follower.id IS NULL OR profile.id IS NULL
+            """));
+        Assert.Equal(1L, await Scalar<long>(
+            connectionString,
+            """SELECT count(*) FROM "story_likes" WHERE "StoryId" = @storyId""",
+            new NpgsqlParameter("storyId", story.StoryId)));
+    }
+
+    private static async Task<TestUser> CreateActivatedUser(
+        HttpClient client,
+        string runId,
+        string suffix,
+        string displayName)
+    {
+        var providerSubject = $"clean-proof-{runId}-{suffix}";
+        var email = $"{providerSubject}@example.test";
+        var initial = await SignIn(client, providerSubject, email, displayName);
+        Authorize(client, initial.AccessToken);
+
+        using var documents = JsonDocument.Parse(await client.GetStringAsync("/api/v1/legal-documents/current"));
+        var requiredIds = documents.RootElement.EnumerateArray()
+            .Where(x => x.GetProperty("isRequired").GetBoolean())
+            .Select(x => x.GetProperty("id").GetGuid())
+            .ToArray();
+        Assert.NotEmpty(requiredIds);
+        var acceptance = await client.PostAsJsonAsync("/api/v1/legal-acceptances", new
+        {
+            legalDocumentIds = requiredIds,
+            acceptanceSource = "DEVELOPMENT"
+        });
+        Assert.Equal(HttpStatusCode.OK, acceptance.StatusCode);
+
+        var creatorSlug = $"clean-{suffix}-{runId}";
+        var profile = await client.PutAsJsonAsync("/api/v1/users/me/profile", new
+        {
+            displayName,
+            creatorSlug
+        });
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+
+        var activated = await SignIn(client, providerSubject, email, displayName);
+        return activated with { CreatorSlug = creatorSlug };
+    }
+
+    private static async Task<TestUser> SignIn(
+        HttpClient client,
+        string providerSubject,
+        string email,
+        string displayName)
+    {
+        client.DefaultRequestHeaders.Authorization = null;
+        var response = await client.PostAsJsonAsync("/api/v1/dev/auth/social-sign-in", new
+        {
+            provider = "GOOGLE",
+            providerSubject,
+            email,
+            displayName
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return new(
+            json.RootElement.GetProperty("user").GetProperty("id").GetGuid(),
+            json.RootElement.GetProperty("tokens").GetProperty("accessToken").GetString()!,
+            providerSubject,
+            email,
+            displayName,
+            string.Empty);
+    }
+
+    private static async Task SetModeratorRole(HttpClient client, Guid userId)
+    {
+        client.DefaultRequestHeaders.Authorization = null;
+        var response = await client.PutAsJsonAsync($"/api/v1/dev/auth/users/{userId}/role", new { role = "MODERATOR" });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    private static async Task<TestStory> CreatePublishedStory(HttpClient client, TestUser creator, string runId)
+    {
+        Authorize(client, creator.AccessToken);
+        using var categories = JsonDocument.Parse(await client.GetStringAsync("/api/v1/categories"));
+        var categoryId = categories.RootElement.EnumerateArray()
+            .First(x => x.GetProperty("isActive").GetBoolean())
+            .GetProperty("id").GetGuid();
+
+        var createStory = await client.PostAsJsonAsync("/api/v1/creator/stories", new
+        {
+            title = $"Clean database social proof {runId}",
+            slug = (string?)null,
+            synopsis = "Clean database release proof",
+            languageCode = "th",
+            visibility = "PUBLIC",
+            contentRating = "GENERAL",
+            coverMediaAssetId = (Guid?)null,
+            categoryIds = new[] { categoryId },
+            tags = new[] { "clean-proof" },
+            storyType = "NOVEL",
+            readingMode = "VERTICAL"
+        });
+        Assert.Equal(HttpStatusCode.Created, createStory.StatusCode);
+        using var storyJson = JsonDocument.Parse(await createStory.Content.ReadAsStringAsync());
+        var storyId = storyJson.RootElement.GetProperty("id").GetGuid();
+        var storySlug = storyJson.RootElement.GetProperty("slug").GetString()!;
+
+        var createEpisode = await client.PostAsJsonAsync($"/api/v1/creator/stories/{storyId}/episodes", new
+        {
+            title = "Clean proof episode",
+            episodeNumber = 1,
+            sortOrder = 1,
+            slug = (string?)null,
+            synopsis = "Clean proof episode",
+            visibility = "PUBLIC"
+        });
+        Assert.Equal(HttpStatusCode.Created, createEpisode.StatusCode);
+        using var episodeJson = JsonDocument.Parse(await createEpisode.Content.ReadAsStringAsync());
+        var episodeId = episodeJson.RootElement.GetProperty("id").GetGuid();
+
+        var content = await client.PutAsJsonAsync($"/api/v1/creator/stories/{storyId}/episodes/{episodeId}/content", new
+        {
+            blocks = new[] { new { type = "TEXT", textContent = "Clean database proof content.", mediaAssetId = (Guid?)null } }
+        });
+        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/creator/stories/{storyId}/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/creator/stories/{storyId}/episodes/{episodeId}/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/stories/{creator.CreatorSlug}/{storySlug}")).StatusCode);
+        return new(storyId, storySlug);
+    }
+
+    private static async Task Moderation(HttpClient client, string action, string targetType, Guid targetId)
+    {
+        var response = await client.PostAsJsonAsync($"/api/v1/moderation/actions/{action}", new
+        {
+            targetType,
+            targetId,
+            reportId = (Guid?)null,
+            reasonCode = "OTHER",
+            note = "Clean database release proof"
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task<bool> Mutate(HttpClient client, HttpMethod method, string path)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("isActive").GetBoolean();
+    }
+
+    private static async Task<bool> ReadState(HttpClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("isActive").GetBoolean();
+    }
+
+    private static void Authorize(HttpClient client, string accessToken) =>
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+    private static async Task AssertStableHealth(HttpClient client, Process api)
+    {
+        var deadline = DateTimeOffset.UtcNow + HealthTimeout;
+        var consecutive = 0;
+        while (DateTimeOffset.UtcNow < deadline && consecutive < 5)
+        {
+            if (api.HasExited)
+                throw new InvalidOperationException($"Release API exited during readiness with code {api.ExitCode}.");
+            try
+            {
+                using var response = await client.GetAsync("/api/v1/health");
+                consecutive = response.StatusCode == HttpStatusCode.OK ? consecutive + 1 : 0;
+            }
+            catch (HttpRequestException)
+            {
+                consecutive = 0;
+            }
+
+            if (consecutive < 5)
+                await Task.Delay(TimeSpan.FromMilliseconds(400));
+        }
+        Assert.Equal(5, consecutive);
+        Assert.False(api.HasExited);
+    }
+
+    private async Task RunSmokeScript(string repositoryRoot, string smokeScript, Uri baseAddress, Process api)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            WorkingDirectory = repositoryRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.ArgumentList.Add("-NoProfile");
+        startInfo.ArgumentList.Add("-NonInteractive");
+        startInfo.ArgumentList.Add("-ExecutionPolicy");
+        startInfo.ArgumentList.Add("Bypass");
+        startInfo.ArgumentList.Add("-File");
+        startInfo.ArgumentList.Add(smokeScript);
+        startInfo.ArgumentList.Add("-ApiBaseUrl");
+        startInfo.ArgumentList.Add(baseAddress.ToString().TrimEnd('/'));
+
+        using var smoke = Process.Start(startInfo) ?? throw new InvalidOperationException("API smoke process did not start.");
+        var stdout = smoke.StandardOutput.ReadToEndAsync();
+        var stderr = smoke.StandardError.ReadToEndAsync();
+        await smoke.WaitForExitAsync().WaitAsync(ProcessTimeout);
+        var outputText = await stdout;
+        var errorText = await stderr;
+        output.WriteLine($"Smoke output:{Environment.NewLine}{outputText}");
+        Assert.False(api.HasExited);
+        Assert.True(smoke.ExitCode == 0, $"Smoke failed with exit code {smoke.ExitCode}.{Environment.NewLine}{errorText}");
+        Assert.Contains("PASS", outputText, StringComparison.Ordinal);
+    }
+
+    private static async Task StopProcess(Process process)
+    {
+        if (process.HasExited)
+            return;
+
+        if (process.CloseMainWindow())
+        {
+            try
+            {
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                return;
+            }
+            catch (TimeoutException)
+            {
+                // Fall through to the same bounded process-tree stop used by local validation.
+            }
+        }
+
+        process.Kill(entireProcessTree: true);
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static int ReserveLoopbackPort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "NovelVerseApi.slnx")))
+                return directory.FullName;
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate NovelVerseApi.slnx from the test output directory.");
+    }
+
+    private static async Task<long> EngagementRowCount(string connectionString)
+    {
+        const string sql = """
+            SELECT
+                (SELECT count(*) FROM engagement_sessions) +
+                (SELECT count(*) FROM engagement_activity_facts) +
+                (SELECT count(*) FROM engagement_daily_viewers) +
+                (SELECT count(*) FROM story_engagement_daily) +
+                (SELECT count(*) FROM episode_engagement_daily)
+            """;
+        return await Scalar<long>(connectionString, sql);
+    }
+
+    private static async Task<long> RelationshipCount(
+        string connectionString,
+        string table,
+        string actorColumn,
+        Guid actorId,
+        string targetColumn,
+        Guid targetId)
+    {
+        var sql = $"""SELECT count(*) FROM "{table}" WHERE "{actorColumn}" = @actorId AND "{targetColumn}" = @targetId""";
+        return await Scalar<long>(
+            connectionString,
+            sql,
+            new NpgsqlParameter("actorId", actorId),
+            new NpgsqlParameter("targetId", targetId));
+    }
+
+    private static Task<bool> TableExists(string connectionString, string table) =>
+        Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = @table)",
+            new NpgsqlParameter("table", table));
+
+    private static Task<bool> ColumnExists(string connectionString, string table, string column) =>
+        Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = @table AND column_name = @column)",
+            new NpgsqlParameter("table", table),
+            new NpgsqlParameter("column", column));
+
+    private static Task<bool> ConstraintExists(string connectionString, string table, string constraint, string type) =>
+        Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = @table AND c.conname = @constraint AND c.contype::text = @type)",
+            new NpgsqlParameter("table", table),
+            new NpgsqlParameter("constraint", constraint),
+            new NpgsqlParameter("type", type));
+
+    private static Task<bool> ForeignKeyIsRestrictive(string connectionString, string table, string constraint) =>
+        Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = @table AND c.conname = @constraint AND c.contype = 'f' AND c.confdeltype = 'r')",
+            new NpgsqlParameter("table", table),
+            new NpgsqlParameter("constraint", constraint));
+
+    private static Task<bool> IndexMatches(string connectionString, string table, string index, bool unique) =>
+        Scalar<bool>(
+            connectionString,
+            "SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = @table AND indexname = @index AND indexdef ILIKE @unique)",
+            new NpgsqlParameter("table", table),
+            new NpgsqlParameter("index", index),
+            new NpgsqlParameter("unique", unique ? "% UNIQUE INDEX %" : "% INDEX %"));
+
+    private static async Task<T> Scalar<T>(
+        string connectionString,
+        string sql,
+        params NpgsqlParameter[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection)
+        {
+            CommandTimeout = 30
+        };
+        command.Parameters.AddRange(parameters);
+        var result = await command.ExecuteScalarAsync();
+        if (typeof(T) == typeof(DateTimeOffset) && result is DateTime dateTime)
+            return (T)(object)new DateTimeOffset(DateTime.SpecifyKind(dateTime, DateTimeKind.Utc));
+        return (T)result!;
+    }
+
+    private sealed record TestUser(
+        Guid UserId,
+        string AccessToken,
+        string ProviderSubject,
+        string Email,
+        string DisplayName,
+        string CreatorSlug);
+
+    private sealed record TestStory(Guid StoryId, string StorySlug);
+}

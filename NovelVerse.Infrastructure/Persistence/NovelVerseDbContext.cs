@@ -30,6 +30,8 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<EngagementDailyViewer> EngagementDailyViewers => Set<EngagementDailyViewer>();
     public DbSet<StoryEngagementDaily> StoryEngagementDaily => Set<StoryEngagementDaily>();
     public DbSet<EpisodeEngagementDaily> EpisodeEngagementDaily => Set<EpisodeEngagementDaily>();
+    public DbSet<StoryLike> StoryLikes => Set<StoryLike>();
+    public DbSet<CreatorFollow> CreatorFollows => Set<CreatorFollow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);
