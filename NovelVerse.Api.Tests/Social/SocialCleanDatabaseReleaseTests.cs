@@ -8,7 +8,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using NovelVerse.Application.Features.CreatorDashboard;
 using NovelVerse.Application.Features.Social;
+using NovelVerse.Domain.Entities;
+using NovelVerse.Domain.Enums;
 using NovelVerse.Infrastructure;
 using NovelVerse.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
@@ -156,6 +159,13 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                 story,
                 creatorProfileId,
                 postgres.GetConnectionString());
+            await AssertCreatorDashboardProof(
+                client,
+                creator,
+                ordinaryUser,
+                story,
+                creatorProfileId,
+                postgres.GetConnectionString());
             await AssertPrivacyCleanupAndDeletionOrdering(
                 client,
                 runId,
@@ -196,6 +206,238 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
 
         Assert.True(api?.HasExited);
         output.WriteLine("Release API exited and disposable proof resources were released.");
+    }
+
+    private static async Task AssertCreatorDashboardProof(
+        HttpClient client,
+        TestUser creator,
+        TestUser otherCreator,
+        TestStory existingStory,
+        Guid creatorProfileId,
+        string connectionString)
+    {
+        var options = new DbContextOptionsBuilder<NovelVerseDbContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        var now = DateTimeOffset.UtcNow;
+        var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var currentStart = today.AddDays(-7);
+        var previousStart = today.AddDays(-14);
+        Guid existingEpisodeId;
+        var viewerIds = new List<Guid>();
+
+        await using (var db = new NovelVerseDbContext(options))
+        {
+            existingEpisodeId = await db.Episodes
+                .Where(x => x.StoryId == existingStory.StoryId)
+                .Select(x => x.Id)
+                .SingleAsync();
+
+            for (var index = 0; index < 5; index++)
+            {
+                var viewer = new User(Guid.NewGuid(), previousStart.AddDays(-1));
+                viewer.Activate(previousStart.AddDays(-1));
+                db.Users.Add(viewer);
+                viewerIds.Add(viewer.Id);
+            }
+
+            var hiddenComic = DashboardContent(
+                db, creator.UserId, StoryType.Comic, "Dashboard hidden comic",
+                currentStart.AddDays(-30));
+            hiddenComic.Story.Hide(creator.UserId, currentStart.AddDays(-2));
+            hiddenComic.Episode.Hide(creator.UserId, currentStart.AddDays(-2));
+
+            var archivedVideo = DashboardContent(
+                db, creator.UserId, StoryType.Video, "Dashboard archived video",
+                currentStart.AddDays(-40));
+            archivedVideo.Story.Archive(currentStart.AddDays(-3));
+            archivedVideo.Episode.Archive(currentStart.AddDays(-3));
+
+            var draft = new NovelVerse.Domain.Entities.Story(
+                Guid.NewGuid(), creator.UserId, "Dashboard draft", $"dashboard-draft-{Guid.NewGuid():N}",
+                "Clean database dashboard draft", "en", StoryVisibility.Unlisted,
+                ContentRating.General, null, currentStart.AddDays(-1), StoryType.Novel);
+            db.Stories.Add(draft);
+
+            var deleted = DashboardContent(
+                db, creator.UserId, StoryType.Novel, "Dashboard deleted secret",
+                currentStart.AddDays(-50));
+            deleted.Story.Delete(currentStart.AddDays(-1));
+            deleted.Episode.Delete(currentStart.AddDays(-1));
+
+            if (!await db.StoryBookmarks.AnyAsync(x =>
+                    x.UserId == viewerIds[1] &&
+                    x.StoryId == existingStory.StoryId))
+            {
+                db.StoryBookmarks.Add(new StoryBookmark(
+                    Guid.NewGuid(), viewerIds[1], existingStory.StoryId, now));
+            }
+
+            for (var index = 0; index < 5; index++)
+                AddDashboardSession(
+                    db, existingStory.StoryId, existingEpisodeId, viewerIds[index],
+                    previousStart.AddHours(index), seconds: 20);
+            for (var index = 0; index < 4; index++)
+                AddDashboardSession(
+                    db, existingStory.StoryId, existingEpisodeId, viewerIds[index],
+                    currentStart.AddHours(index), seconds: 10);
+            await db.SaveChangesAsync();
+        }
+
+        Authorize(client, creator.AccessToken);
+        using (var suppressed = await client.GetAsync("/api/v1/creator/dashboard"))
+        {
+            Assert.Equal(HttpStatusCode.OK, suppressed.StatusCode);
+            Assert.Contains("private", suppressed.Headers.CacheControl?.ToString());
+            Assert.Contains("no-store", suppressed.Headers.CacheControl?.ToString());
+            using var json = JsonDocument.Parse(await suppressed.Content.ReadAsStringAsync());
+            var root = json.RootElement;
+            Assert.Equal(
+                PerformanceAvailability.Suppressed.ToString(),
+                root.GetProperty("performance").GetProperty("availability").GetString(),
+                ignoreCase: true);
+            Assert.Equal(
+                JsonValueKind.Null,
+                root.GetProperty("performance")
+                    .GetProperty("qualifiedViews")
+                    .GetProperty("current")
+                    .GetProperty("value")
+                    .ValueKind);
+            var raw = root.GetRawText();
+            Assert.Contains("Dashboard hidden comic", raw, StringComparison.Ordinal);
+            Assert.Contains("Dashboard archived video", raw, StringComparison.Ordinal);
+            Assert.Contains("Dashboard draft", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("Dashboard deleted secret", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("moderatedByUserId", raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("moderator", raw, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await using (var db = new NovelVerseDbContext(options))
+        {
+            AddDashboardSession(
+                db, existingStory.StoryId, existingEpisodeId, viewerIds[4],
+                currentStart.AddHours(4), seconds: 10);
+            await db.SaveChangesAsync();
+        }
+
+        Authorize(client, creator.AccessToken);
+        using (var available = await client.GetAsync("/api/v1/creator/dashboard"))
+        {
+            Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+            using var json = JsonDocument.Parse(await available.Content.ReadAsStringAsync());
+            var performance = json.RootElement.GetProperty("performance");
+            Assert.Equal(
+                PerformanceAvailability.Available.ToString(),
+                performance.GetProperty("availability").GetString(),
+                ignoreCase: true);
+            Assert.Equal(
+                5,
+                performance.GetProperty("qualifiedViews")
+                    .GetProperty("current")
+                    .GetProperty("value")
+                    .GetInt64());
+            Assert.Equal(
+                5,
+                performance.GetProperty("uniqueViewers")
+                    .GetProperty("current")
+                    .GetProperty("value")
+                    .GetInt64());
+            Assert.Equal(
+                50,
+                performance.GetProperty("activeReadSeconds")
+                    .GetProperty("current")
+                    .GetProperty("value")
+                    .GetInt64());
+            var overview = json.RootElement.GetProperty("overview");
+            Assert.True(overview.GetProperty("likeCount").GetInt64() >= 1);
+            Assert.True(overview.GetProperty("bookmarkCount").GetInt64() >= 1);
+            Assert.True(
+                json.RootElement.GetProperty("creator")
+                    .GetProperty("followerCount")
+                    .GetInt64() >= 1);
+        }
+
+        Authorize(client, otherCreator.AccessToken);
+        using (var isolated = await client.GetAsync("/api/v1/creator/dashboard"))
+        {
+            Assert.Equal(HttpStatusCode.OK, isolated.StatusCode);
+            var raw = await isolated.Content.ReadAsStringAsync();
+            using var json = JsonDocument.Parse(raw);
+            Assert.Equal(
+                0,
+                json.RootElement.GetProperty("overview")
+                    .GetProperty("stories")
+                    .GetProperty("total")
+                    .GetInt64());
+            Assert.DoesNotContain("Dashboard hidden comic", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("Dashboard archived video", raw, StringComparison.Ordinal);
+        }
+
+        Authorize(client, creator.AccessToken);
+        for (var request = 3; request <= 30; request++)
+            Assert.Equal(
+                HttpStatusCode.OK,
+                (await client.GetAsync("/api/v1/creator/dashboard")).StatusCode);
+        using (var limited = await client.GetAsync("/api/v1/creator/dashboard"))
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+            Assert.Equal("application/problem+json", limited.Content.Headers.ContentType?.MediaType);
+            Assert.True(limited.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+            Assert.DoesNotContain(
+                "Dashboard hidden comic",
+                await limited.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+
+        Authorize(client, otherCreator.AccessToken);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.GetAsync("/api/v1/creator/dashboard")).StatusCode);
+    }
+
+    private static (
+        NovelVerse.Domain.Entities.Story Story,
+        NovelVerse.Domain.Entities.Episode Episode) DashboardContent(
+        NovelVerseDbContext db,
+        Guid ownerId,
+        StoryType type,
+        string title,
+        DateTimeOffset createdAt)
+    {
+        var story = new NovelVerse.Domain.Entities.Story(
+            Guid.NewGuid(), ownerId, title, $"dashboard-{Guid.NewGuid():N}",
+            "Clean database dashboard proof", "en", StoryVisibility.Public,
+            ContentRating.General, null, createdAt, type);
+        story.Publish(createdAt);
+        var episode = new NovelVerse.Domain.Entities.Episode(
+            Guid.NewGuid(), story.Id, $"{title} episode", $"dashboard-{Guid.NewGuid():N}",
+            1, 1, EpisodeVisibility.Public, null, createdAt);
+        episode.Publish(createdAt);
+        db.Stories.Add(story);
+        db.Episodes.Add(episode);
+        return (story, episode);
+    }
+
+    private static void AddDashboardSession(
+        NovelVerseDbContext db,
+        Guid storyId,
+        Guid episodeId,
+        Guid viewerId,
+        DateTimeOffset occurredAt,
+        int seconds)
+    {
+        var session = new EngagementSession(
+            Guid.NewGuid(), EngagementTargetType.Episode, storyId, episodeId,
+            StoryType.Novel, "dashboard-clean-proof", EngagementViewerKind.Authenticated,
+            viewerId, null, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"),
+            Guid.NewGuid().ToString("N"), occurredAt, countedView: true);
+        session.Accept(seconds, 0.5m, qualify: true, complete: false, occurredAt);
+        db.EngagementSessions.Add(session);
+        db.EngagementActivityFacts.Add(new EngagementActivityFact(
+            Guid.NewGuid(), session.Id, 1, Guid.NewGuid().ToString("N"),
+            Guid.NewGuid().ToString("N"), EngagementActivityType.Progress,
+            seconds, 0.5m, qualifiedTransition: true,
+            completionTransition: false, occurredAt));
     }
 
     private static async Task AssertDatabaseIsEmpty(string connectionString)

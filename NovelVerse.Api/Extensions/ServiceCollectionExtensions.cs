@@ -13,6 +13,7 @@ using NovelVerse.Application.Features.Media;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http.Timeouts;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -44,6 +45,32 @@ public static class ServiceCollectionExtensions
 
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
+        services.AddRequestTimeouts(options =>
+            options.AddPolicy("creator-dashboard", new RequestTimeoutPolicy
+            {
+                Timeout = TimeSpan.FromSeconds(2),
+                TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+                WriteTimeoutResponse = context =>
+                {
+                    context.Response.ContentType = "application/problem+json";
+                    var problem = new ProblemDetails
+                    {
+                        Status = StatusCodes.Status504GatewayTimeout,
+                        Title = "Request timed out",
+                        Detail = "The dashboard request exceeded its execution time budget.",
+                        Instance = context.Request.Path,
+                        Extensions =
+                        {
+                            ["errorCode"] = "request_timeout",
+                            ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+                        }
+                    };
+                    return context.Response.WriteAsync(
+                        JsonSerializer.Serialize(
+                            problem,
+                            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                }
+            }));
         var cors = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         if (cors.AllowedOrigins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
@@ -91,16 +118,24 @@ public static class ServiceCollectionExtensions
         });
         services.AddAuthorization(options =>
             options.AddPolicy("ModeratorOnly", policy => policy.RequireRole("MODERATOR")));
+        var dashboardReadPermitLimit =
+            configuration.GetValue<int?>("RateLimits:CreatorDashboardReadPermitLimit") ?? 30;
+        if (dashboardReadPermitLimit < 1)
+            throw new InvalidOperationException(
+                "RateLimits:CreatorDashboardReadPermitLimit must be at least 1.");
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, token) =>
             {
                 context.HttpContext.Response.ContentType = "application/problem+json";
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
                 var problem = new ProblemDetails
                 {
                     Status = 429, Title = "Too many requests",
-                    Detail = "Engagement requests are temporarily rate limited.",
+                    Detail = "Requests are temporarily rate limited.",
                     Instance = context.HttpContext.Request.Path,
                     Extensions = { ["errorCode"] = "rate_limit_exceeded" }
                 };
@@ -123,6 +158,10 @@ public static class ServiceCollectionExtensions
                 RateLimitPartition.GetFixedWindowLimiter("social:" + Actor(context),
                     _ => new FixedWindowRateLimiterOptions
                     { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            options.AddPolicy("creator-dashboard-read", context =>
+                RateLimitPartition.GetFixedWindowLimiter("creator-dashboard:" + Actor(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    { PermitLimit = dashboardReadPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
         });
 
         services.Configure<ApiBehaviorOptions>(options =>
@@ -161,7 +200,7 @@ public static class ServiceCollectionExtensions
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/problem+json";
-        return context.Response.WriteAsJsonAsync(new ProblemDetails
+        var problem = new ProblemDetails
         {
             Status = status,
             Title = title,
@@ -172,6 +211,8 @@ public static class ServiceCollectionExtensions
                 ["errorCode"] = errorCode,
                 ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
             }
-        });
+        };
+        return context.Response.WriteAsync(
+            JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
 }

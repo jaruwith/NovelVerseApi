@@ -39,7 +39,11 @@ public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
                 builder.ConfigureServices(services =>
                 {
                     services.RemoveAll<DbContextOptions<NovelVerseDbContext>>();
-                    services.AddDbContext<NovelVerseDbContext>(options => options.UseNpgsql(_container.GetConnectionString()));
+                    services.AddSingleton<SqlCommandCounter>();
+                    services.AddDbContext<NovelVerseDbContext>((provider, options) =>
+                        options
+                            .UseNpgsql(_container.GetConnectionString())
+                            .AddInterceptors(provider.GetRequiredService<SqlCommandCounter>()));
                 });
             });
             using var scope = Factory.Services.CreateScope();
