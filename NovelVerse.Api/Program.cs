@@ -42,6 +42,7 @@ app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
 
 app.UseAuthentication();
 app.UseRateLimiter();
+app.UseRequestTimeouts();
 app.UseAuthorization();
 
 app.MapControllers();

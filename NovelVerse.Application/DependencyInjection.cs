@@ -32,6 +32,7 @@ using NovelVerse.Application.Features.ComicPages.Services;
 using NovelVerse.Application.Features.VideoContent.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Services;
 using NovelVerse.Application.Features.ReaderState;
+using NovelVerse.Application.Features.CreatorDashboard;
 
 namespace NovelVerse.Application;
 
@@ -58,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IMembershipService, MembershipService>();
         services.AddScoped<IAnalyticsService, AnalyticsService>();
+        services.AddScoped<GetCreatorDashboardQueryHandler>();
 
         return services;
     }

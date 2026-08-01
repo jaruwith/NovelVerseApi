@@ -17,6 +17,7 @@ using NovelVerse.Application.Features.ReaderState;
 using NovelVerse.Application.Features.Moderation.Interfaces;
 using NovelVerse.Application.Features.Social;
 using NovelVerse.Application.Features.Engagement;
+using NovelVerse.Application.Features.CreatorDashboard;
 
 namespace NovelVerse.Infrastructure;
 
@@ -54,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<ISocialPrivacyService, SocialPrivacyService>();
         services.AddScoped<IEngagementService, EngagementService>();
         services.AddScoped<IEngagementMaintenanceService, EngagementMaintenanceService>();
+        services.AddScoped<ICreatorDashboardReadStore, CreatorDashboardReadStore>();
         services.AddSingleton(TimeProvider.System);
 
         return services;
