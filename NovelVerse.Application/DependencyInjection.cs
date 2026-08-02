@@ -33,6 +33,7 @@ using NovelVerse.Application.Features.VideoContent.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Services;
 using NovelVerse.Application.Features.ReaderState;
 using NovelVerse.Application.Features.CreatorDashboard;
+using NovelVerse.Application.Features.ReaderNavigation;
 
 namespace NovelVerse.Application;
 
@@ -60,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IMembershipService, MembershipService>();
         services.AddScoped<IAnalyticsService, AnalyticsService>();
         services.AddScoped<GetCreatorDashboardQueryHandler>();
+        services.AddScoped<GetCreatorEpisodeNavigationQueryHandler>();
 
         return services;
     }

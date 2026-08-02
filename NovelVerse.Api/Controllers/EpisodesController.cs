@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using NovelVerse.Api.Configuration;
 using NovelVerse.Application.Common.Pagination;
@@ -9,6 +11,7 @@ using NovelVerse.Application.Features.ComicPages.Interfaces;
 using NovelVerse.Application.Features.ComicPages.Responses;
 using NovelVerse.Application.Features.VideoContent.Interfaces;
 using NovelVerse.Application.Features.VideoContent.Responses;
+using NovelVerse.Application.Features.ReaderNavigation;
 
 namespace NovelVerse.Api.Controllers;
 
@@ -18,7 +21,8 @@ public sealed class EpisodesController(
     IEpisodeService service,
     INovelContentService contentService,
     IComicPageService comicPages,
-    IVideoContentService videoContent) : ControllerBase
+    IVideoContentService videoContent,
+    GetCreatorEpisodeNavigationQueryHandler navigationHandler) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PagedResponse<PublicEpisodeResponse>>> List(string creatorSlug, string storySlug,
@@ -39,4 +43,22 @@ public sealed class EpisodesController(
     public async Task<ActionResult<VideoContentResponse>> GetVideoContent(
         string creatorSlug, string storySlug, string episodeSlug, CancellationToken ct) =>
         Ok(await videoContent.GetPublicAsync(creatorSlug, storySlug, episodeSlug, ct));
+
+    [HttpGet("{episodeSlug}/navigation")]
+    [AllowAnonymous]
+    [RequestTimeout("reader-navigation")]
+    [ProducesResponseType<CreatorEpisodeNavigationResponse>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout, "application/problem+json")]
+    public async Task<ActionResult<CreatorEpisodeNavigationResponse>> GetNavigation(
+        string creatorSlug,
+        string storySlug,
+        string episodeSlug,
+        CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await navigationHandler.HandleAsync(
+            new GetCreatorEpisodeNavigationQuery(creatorSlug, storySlug, episodeSlug),
+            ct));
+    }
 }

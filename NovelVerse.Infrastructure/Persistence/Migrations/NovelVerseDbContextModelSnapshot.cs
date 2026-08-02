@@ -646,6 +646,12 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("deleted_at IS NULL");
 
+                    b.HasIndex("StoryId", "SortOrder", "EpisodeNumber", "Id")
+                        .HasDatabaseName("IX_episodes_reader_navigation_adjacency")
+                        .HasFilter("deleted_at IS NULL AND status = 'Published' AND visibility = 'Public' AND moderation_visibility = 'Visible'");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("StoryId", "SortOrder", "EpisodeNumber", "Id"), new[] { "Title", "Slug" });
+
                     b.HasIndex("StoryId", "Status", "Visibility", "SortOrder");
 
                     b.HasIndex("StoryId", "Status", "Visibility", "ModerationVisibility", "PublishedAt");

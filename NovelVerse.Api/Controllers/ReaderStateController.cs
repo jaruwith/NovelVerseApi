@@ -29,9 +29,15 @@ public sealed class ReaderStateController(IReaderStateService service) : Control
         Ok(await service.UpsertProgressAsync(User.GetUserId(), request, ct));
     [HttpGet("reading-progress")]
     public async Task<ActionResult<PagedResponse<ReadingProgressResponse>>> Progress(
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
-        Ok(await service.ProgressAsync(User.GetUserId(), page, pageSize, ct));
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await service.ProgressAsync(User.GetUserId(), page, pageSize, ct));
+    }
     [HttpGet("reading-progress/{storyId:guid}")]
-    public async Task<ActionResult<ReadingProgressResponse>> Progress(Guid storyId, CancellationToken ct) =>
-        Ok(await service.ProgressAsync(User.GetUserId(), storyId, ct));
+    public async Task<ActionResult<ReadingProgressResponse>> Progress(Guid storyId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await service.ProgressAsync(User.GetUserId(), storyId, ct));
+    }
 }

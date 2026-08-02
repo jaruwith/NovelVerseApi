@@ -46,6 +46,7 @@ public static class ServiceCollectionExtensions
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddRequestTimeouts(options =>
+        {
             options.AddPolicy("creator-dashboard", new RequestTimeoutPolicy
             {
                 Timeout = TimeSpan.FromSeconds(2),
@@ -70,7 +71,33 @@ public static class ServiceCollectionExtensions
                             problem,
                             new JsonSerializerOptions(JsonSerializerDefaults.Web)));
                 }
-            }));
+            });
+            options.AddPolicy("reader-navigation", new RequestTimeoutPolicy
+            {
+                Timeout = TimeSpan.FromSeconds(2),
+                TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+                WriteTimeoutResponse = context =>
+                {
+                    context.Response.ContentType = "application/problem+json";
+                    var problem = new ProblemDetails
+                    {
+                        Status = StatusCodes.Status504GatewayTimeout,
+                        Title = "Request timed out",
+                        Detail = "The reader navigation request exceeded its execution time budget.",
+                        Instance = context.Request.Path,
+                        Extensions =
+                        {
+                            ["errorCode"] = "request_timeout",
+                            ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+                        }
+                    };
+                    return context.Response.WriteAsync(
+                        JsonSerializer.Serialize(
+                            problem,
+                            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                }
+            });
+        });
         var cors = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         if (cors.AllowedOrigins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
