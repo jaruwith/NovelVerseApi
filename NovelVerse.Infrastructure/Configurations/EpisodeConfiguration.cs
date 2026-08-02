@@ -41,5 +41,11 @@ public sealed class EpisodeConfiguration : IEntityTypeConfiguration<Episode>
         b.HasIndex(x => x.PublishedAt);
         b.HasIndex(x => new { x.StoryId, x.Status, x.Visibility, x.SortOrder });
         b.HasIndex(x => new { x.StoryId, x.Status, x.Visibility, x.ModerationVisibility, x.PublishedAt });
+        b.HasIndex(x => new { x.StoryId, x.SortOrder, x.EpisodeNumber, x.Id })
+            .HasDatabaseName("IX_episodes_reader_navigation_adjacency")
+            .IncludeProperties(x => new { x.Title, x.Slug })
+            .HasFilter(
+                "deleted_at IS NULL AND status = 'Published' AND visibility = 'Public' " +
+                "AND moderation_visibility = 'Visible'");
     }
 }

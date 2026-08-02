@@ -4,11 +4,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NovelVerse.Application.Features.CreatorDashboard;
+using NovelVerse.Application.Features.ReaderNavigation;
 using NovelVerse.Application.Features.Social;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
@@ -23,6 +25,10 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(30);
+    private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper) }
+    };
 
     [Fact]
     public async Task EmptyDatabaseSupportsReleaseApiSocialLifecycleAndModerationRetention()
@@ -71,9 +77,9 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                 var pending = (await migrationDb.Database.GetPendingMigrationsAsync()).ToArray();
                 migrationTimer.Stop();
 
-                Assert.Equal(12, applied.Length);
-                Assert.Equal("20260728112200_AddSocialEngagementFoundation", applied[^1]);
-                Assert.Equal(1, applied.Count(x => x == "20260728112200_AddSocialEngagementFoundation"));
+                Assert.Equal(13, applied.Length);
+                Assert.Equal("20260801155124_AddReaderNavigationAdjacencyIndex", applied[^1]);
+                Assert.Equal(1, applied.Count(x => x == "20260801155124_AddReaderNavigationAdjacencyIndex"));
                 Assert.Empty(pending);
                 output.WriteLine($"Migrations: {applied.Length}; final: {applied[^1]}; duration: {migrationTimer.Elapsed}");
             }
@@ -166,6 +172,16 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                 story,
                 creatorProfileId,
                 postgres.GetConnectionString());
+            await AssertReaderNavigationProof(
+                client,
+                creator,
+                story,
+                postgres.GetConnectionString());
+            await AssertReaderStateConsistencyProof(
+                client,
+                ordinaryUser,
+                story,
+                postgres.GetConnectionString());
             await AssertPrivacyCleanupAndDeletionOrdering(
                 client,
                 runId,
@@ -206,6 +222,128 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
 
         Assert.True(api?.HasExited);
         output.WriteLine("Release API exited and disposable proof resources were released.");
+    }
+
+    private async Task AssertReaderNavigationProof(
+        HttpClient client,
+        TestUser creator,
+        TestStory story,
+        string connectionString)
+    {
+        var existing = await QuerySingle(
+            connectionString,
+            "SELECT id, slug FROM episodes WHERE story_id = @storyId AND deleted_at IS NULL",
+            reader => (Id: reader.GetGuid(0), Slug: reader.GetString(1)),
+            new NpgsqlParameter("storyId", story.StoryId));
+        var middleId = Guid.NewGuid();
+        var lastId = Guid.NewGuid();
+        var unlistedId = Guid.NewGuid();
+        var hiddenId = Guid.NewGuid();
+        var draftId = Guid.NewGuid();
+        await Execute(
+            connectionString,
+            """
+            UPDATE episodes SET sort_order = 10, episode_number = 1 WHERE id = @existingId;
+            INSERT INTO episodes
+              (id, story_id, title, slug, episode_number, sort_order, status, visibility,
+               published_at, created_at, updated_at, moderation_visibility, moderation_version, word_count)
+            VALUES
+              (@middleId, @storyId, 'Navigation middle', 'navigation-middle', 2, 20,
+               'Published', 'Public', NOW(), NOW(), NOW(), 'Visible', 0, 0),
+              (@lastId, @storyId, 'Navigation last', 'navigation-last', 3, 30,
+               'Published', 'Public', NOW(), NOW(), NOW(), 'Visible', 0, 0),
+              (@unlistedId, @storyId, 'Navigation direct', 'navigation-direct', 4, 40,
+               'Published', 'Unlisted', NOW(), NOW(), NOW(), 'Visible', 0, 0),
+              (@hiddenId, @storyId, 'Navigation hidden', 'navigation-hidden', 5, 50,
+               'Published', 'Public', NOW(), NOW(), NOW(), 'Hidden', 0, 0),
+              (@draftId, @storyId, 'Navigation draft', 'navigation-draft', 6, 60,
+               'Draft', 'Public', NULL, NOW(), NOW(), 'Visible', 0, 0);
+            """,
+            new NpgsqlParameter("existingId", existing.Id),
+            new NpgsqlParameter("middleId", middleId),
+            new NpgsqlParameter("lastId", lastId),
+            new NpgsqlParameter("unlistedId", unlistedId),
+            new NpgsqlParameter("hiddenId", hiddenId),
+            new NpgsqlParameter("draftId", draftId),
+            new NpgsqlParameter("storyId", story.StoryId));
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var root = $"/api/v1/stories/{Uri.EscapeDataString(creator.CreatorSlug)}/{Uri.EscapeDataString(story.StorySlug)}/episodes";
+        var first = await GetNavigation(existing.Slug);
+        var middle = await GetNavigation("navigation-middle");
+        var last = await GetNavigation("navigation-last");
+        var unlisted = await GetNavigation("navigation-direct");
+        Assert.Null(first.PreviousEpisode);
+        Assert.Equal("navigation-middle", first.NextEpisode!.Slug);
+        Assert.Equal(existing.Slug, middle.PreviousEpisode!.Slug);
+        Assert.Equal("navigation-last", middle.NextEpisode!.Slug);
+        Assert.Equal("navigation-middle", last.PreviousEpisode!.Slug);
+        Assert.Null(last.NextEpisode);
+        Assert.Equal(EpisodeVisibility.Unlisted, unlisted.CurrentEpisode.Visibility);
+        Assert.Null(unlisted.PreviousEpisode);
+        Assert.Null(unlisted.NextEpisode);
+        foreach (var concealed in new[] { "navigation-hidden", "navigation-draft", "missing" })
+        {
+            using var response = await client.GetAsync($"{root}/{concealed}/navigation");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        output.WriteLine(
+            "Reader navigation: Release API first/middle/last, UNLISTED direct-only, " +
+            "generic concealment, and no-store assertions passed.");
+
+        async Task<CreatorEpisodeNavigationResponse> GetNavigation(string slug)
+        {
+            using var response = await client.GetAsync($"{root}/{Uri.EscapeDataString(slug)}/navigation");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+            return (await response.Content.ReadFromJsonAsync<CreatorEpisodeNavigationResponse>(ApiJson))!;
+        }
+    }
+
+    private async Task AssertReaderStateConsistencyProof(
+        HttpClient client,
+        TestUser reader,
+        TestStory story,
+        string connectionString)
+    {
+        var episodeId = await Scalar<Guid>(connectionString,
+            """SELECT id FROM episodes WHERE story_id = @storyId AND status = 'Published' AND deleted_at IS NULL ORDER BY sort_order, episode_number, id LIMIT 1""",
+            new NpgsqlParameter("storyId", story.StoryId));
+        Authorize(client, reader.AccessToken);
+        using var write = await client.PutAsJsonAsync("/api/v1/me/reading-progress", new
+        {
+            storyId = story.StoryId,
+            episodeId
+        });
+        Assert.Equal(HttpStatusCode.OK, write.StatusCode);
+
+        using var page = await client.GetAsync("/api/v1/me/reading-progress?page=1&pageSize=20");
+        using var perStory = await client.GetAsync($"/api/v1/me/reading-progress/{story.StoryId}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, perStory.StatusCode);
+        Assert.True(page.Headers.CacheControl?.Private);
+        Assert.True(page.Headers.CacheControl?.NoStore);
+        Assert.True(perStory.Headers.CacheControl?.Private);
+        Assert.True(perStory.Headers.CacheControl?.NoStore);
+
+        await Execute(connectionString,
+            """UPDATE episodes SET moderation_visibility = 'Hidden' WHERE id = @episodeId""",
+            new NpgsqlParameter("episodeId", episodeId));
+        using var concealedPage = await client.GetAsync("/api/v1/me/reading-progress?page=1&pageSize=20");
+        using var concealedStory = await client.GetAsync($"/api/v1/me/reading-progress/{story.StoryId}");
+        Assert.Equal(HttpStatusCode.OK, concealedPage.StatusCode);
+        using var body = JsonDocument.Parse(await concealedPage.Content.ReadAsStringAsync());
+        Assert.Empty(body.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, concealedStory.StatusCode);
+        await Execute(connectionString,
+            """UPDATE episodes SET moderation_visibility = 'Visible' WHERE id = @episodeId""",
+            new NpgsqlParameter("episodeId", episodeId));
+        await Execute(connectionString,
+            """DELETE FROM reading_progress WHERE user_id = @readerId AND story_id = @storyId""",
+            new NpgsqlParameter("readerId", reader.UserId),
+            new NpgsqlParameter("storyId", story.StoryId));
+        output.WriteLine("Reader State: private/no-store and paged/per-Story eligibility parity passed.");
     }
 
     private static async Task AssertCreatorDashboardProof(
@@ -1023,6 +1161,35 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
         if (typeof(T) == typeof(DateTimeOffset) && result is DateTime dateTime)
             return (T)(object)new DateTimeOffset(DateTime.SpecifyKind(dateTime, DateTimeKind.Utc));
         return (T)result!;
+    }
+
+    private static async Task Execute(
+        string connectionString,
+        string sql,
+        params NpgsqlParameter[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 30 };
+        command.Parameters.AddRange(parameters);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<T> QuerySingle<T>(
+        string connectionString,
+        string sql,
+        Func<NpgsqlDataReader, T> map,
+        params NpgsqlParameter[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 30 };
+        command.Parameters.AddRange(parameters);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        var result = map(reader);
+        Assert.False(await reader.ReadAsync());
+        return result;
     }
 
     private sealed record TestUser(

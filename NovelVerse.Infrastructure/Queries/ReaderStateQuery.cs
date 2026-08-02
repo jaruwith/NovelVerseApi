@@ -29,7 +29,8 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
         ProjectBookmarks(db.StoryBookmarks.AsNoTracking().Where(x => x.UserId == userId && x.StoryId == storyId))
             .SingleOrDefaultAsync(ct);
     public Task<ReadingProgressResponse?> ProgressResponseAsync(Guid userId, Guid storyId, CancellationToken ct) =>
-        ProjectProgress(db.ReadingProgress.AsNoTracking().Where(x => x.UserId == userId && x.StoryId == storyId))
+        ProjectProgress(EligibleProgress(db.ReadingProgress.AsNoTracking()
+            .Where(x => x.UserId == userId && x.StoryId == storyId)))
             .SingleOrDefaultAsync(ct);
     public async Task<(IReadOnlyCollection<LibraryStoryResponse>, long)> LibraryAsync(
         Guid userId, int page, int pageSize, CancellationToken ct)
@@ -43,11 +44,7 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
     public async Task<(IReadOnlyCollection<ReadingProgressResponse>, long)> ProgressAsync(
         Guid userId, int page, int pageSize, CancellationToken ct)
     {
-        var q = db.ReadingProgress.AsNoTracking().Where(x => x.UserId == userId &&
-            db.Episodes.Any(e => e.Id == x.EpisodeId && e.Status == EpisodeStatus.Published &&
-                e.DeletedAt == null && e.ModerationVisibility == ModerationVisibility.Visible &&
-                e.Story.Status == StoryStatus.Published && e.Story.DeletedAt == null &&
-                e.Story.ModerationVisibility == ModerationVisibility.Visible));
+        var q = EligibleProgress(db.ReadingProgress.AsNoTracking().Where(x => x.UserId == userId));
         var total = await q.LongCountAsync(ct);
         return (await ProjectProgress(q.OrderByDescending(x => x.LastAccessedAt).ThenBy(x => x.Id))
             .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct), total);
@@ -55,6 +52,13 @@ public sealed class ReaderStateQuery(NovelVerseDbContext db) : IReaderStateQuery
     public void Add(StoryBookmark bookmark) => db.StoryBookmarks.Add(bookmark);
     public void Add(ReadingProgress progress) => db.ReadingProgress.Add(progress);
     public void Remove(StoryBookmark bookmark) => db.StoryBookmarks.Remove(bookmark);
+
+    private IQueryable<ReadingProgress> EligibleProgress(IQueryable<ReadingProgress> query) =>
+        query.Where(progress => db.Episodes.Any(episode => episode.Id == progress.EpisodeId &&
+            episode.StoryId == progress.StoryId && episode.Status == EpisodeStatus.Published &&
+            episode.DeletedAt == null && episode.ModerationVisibility == ModerationVisibility.Visible &&
+            episode.Story.Status == StoryStatus.Published && episode.Story.DeletedAt == null &&
+            episode.Story.ModerationVisibility == ModerationVisibility.Visible));
 
     private IQueryable<LibraryStoryResponse> ProjectBookmarks(IQueryable<StoryBookmark> q) =>
         q.Select(bookmark => new LibraryStoryResponse(

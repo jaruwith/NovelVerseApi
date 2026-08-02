@@ -100,10 +100,64 @@ public sealed class ReaderStateIntegrationTests(PostgreSqlIdentityFixture fixtur
         Assert.Equal(HttpStatusCode.NotFound,
             (await other.Client.GetAsync($"/api/v1/me/reading-progress/{story.Id}")).StatusCode);
 
+        using var pageResponse = await reader.Client.GetAsync("/api/v1/me/reading-progress");
+        using var storyResponse = await reader.Client.GetAsync($"/api/v1/me/reading-progress/{story.Id}");
+        Assert.True(pageResponse.Headers.CacheControl?.Private);
+        Assert.True(pageResponse.Headers.CacheControl?.NoStore);
+        Assert.True(storyResponse.Headers.CacheControl?.Private);
+        Assert.True(storyResponse.Headers.CacheControl?.NoStore);
+
         var anotherStory = await Story(creator.Client, "Mismatch Story", StoryVisibility.Public);
         Assert.Equal(HttpStatusCode.NotFound,
             (await reader.Client.PutAsJsonAsync("/api/v1/me/reading-progress",
                 new UpsertReadingProgressRequest(anotherStory.Id, second.Id), Json)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Progress_PagedAndPerStoryQueriesApplyTheSameEligibilityPredicate()
+    {
+        var creator = await ActiveUser("progress-parity-creator");
+        var reader = await ActiveUser("progress-parity-reader");
+        var cases = new List<(StoryResponse Story, CreatorEpisodeResponse Episode)>();
+        foreach (var name in new[] { "Draft Story", "Archived Story", "Deleted Story", "Hidden Story",
+                     "Draft Episode", "Archived Episode", "Deleted Episode", "Hidden Episode" })
+        {
+            var story = await Story(creator.Client, $"Parity {name}", StoryVisibility.Public);
+            var episode = await Episode(creator.Client, story.Id, "Readable Episode", 1);
+            await PublishEpisodes(episode.Id);
+            await PutProgress(reader.Client, story.Id, episode.Id);
+            cases.Add((story, episode));
+        }
+
+        await using (var scope = fixture.RequireFactory().Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
+            await db.Stories.Where(x => x.Id == cases[0].Story.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.Status, StoryStatus.Draft));
+            await db.Stories.Where(x => x.Id == cases[1].Story.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.Status, StoryStatus.Archived));
+            await db.Stories.Where(x => x.Id == cases[2].Story.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.Status, StoryStatus.Deleted)
+                    .SetProperty(s => s.DeletedAt, DateTimeOffset.UtcNow));
+            await db.Stories.Where(x => x.Id == cases[3].Story.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.ModerationVisibility, ModerationVisibility.Hidden));
+            await db.Episodes.Where(x => x.Id == cases[4].Episode.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(e => e.Status, EpisodeStatus.Draft));
+            await db.Episodes.Where(x => x.Id == cases[5].Episode.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(e => e.Status, EpisodeStatus.Archived));
+            await db.Episodes.Where(x => x.Id == cases[6].Episode.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(e => e.Status, EpisodeStatus.Deleted)
+                    .SetProperty(e => e.DeletedAt, DateTimeOffset.UtcNow));
+            await db.Episodes.Where(x => x.Id == cases[7].Episode.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(e => e.ModerationVisibility, ModerationVisibility.Hidden));
+        }
+
+        var page = await reader.Client.GetFromJsonAsync<PagedResponse<ReadingProgressResponse>>(
+            "/api/v1/me/reading-progress?page=1&pageSize=20", Json);
+        Assert.Empty(page!.Items);
+        foreach (var (story, _) in cases)
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await reader.Client.GetAsync($"/api/v1/me/reading-progress/{story.Id}")).StatusCode);
     }
 
     [Fact]
