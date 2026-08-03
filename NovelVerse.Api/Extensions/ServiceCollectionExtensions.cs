@@ -110,7 +110,8 @@ public static class ServiceCollectionExtensions
             {
                 policy.WithOrigins(cors.AllowedOrigins)
                     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                    .WithHeaders("Authorization", "Content-Type", "Accept")
+                    .WithHeaders("Authorization", "Content-Type", "Accept", "Idempotency-Key", "If-Match")
+                    .WithExposedHeaders("Retry-After", "ETag", "Idempotent-Replay")
                     .AllowCredentials();
             }
         }));
@@ -189,6 +190,47 @@ public static class ServiceCollectionExtensions
                 RateLimitPartition.GetFixedWindowLimiter("creator-dashboard:" + Actor(context),
                     _ => new FixedWindowRateLimiterOptions
                     { PermitLimit = dashboardReadPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+            static TokenBucketRateLimiterOptions CommunityBucket(int permitLimit, int refillSeconds) => new()
+            {
+                TokenLimit = permitLimit,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromSeconds(refillSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            };
+            static RateLimitPartition<string> CommunityPartition(
+                HttpContext context, string policy, int permitLimit, int refillSeconds)
+            {
+                if (context.User.Identity?.IsAuthenticated != true)
+                    return RateLimitPartition.GetNoLimiter($"{policy}:unauthenticated");
+                var actor = context.User.FindFirstValue("sub")
+                    ?? throw new UnauthorizedAccessException("The access token subject is invalid.");
+                return RateLimitPartition.GetTokenBucketLimiter(
+                    $"{policy}:{actor}", _ => CommunityBucket(permitLimit, refillSeconds));
+            }
+            var createLimit = configuration.GetValue<int?>("RateLimits:CommunityCreateTokenLimit") ?? 5;
+            var createRefill = configuration.GetValue<int?>("RateLimits:CommunityCreateRefillSeconds") ?? 120;
+            var editLimit = configuration.GetValue<int?>("RateLimits:CommunityEditTokenLimit") ?? 10;
+            var editRefill = configuration.GetValue<int?>("RateLimits:CommunityEditRefillSeconds") ?? 60;
+            var deleteLimit = configuration.GetValue<int?>("RateLimits:CommunityDeleteTokenLimit") ?? 10;
+            var deleteRefill = configuration.GetValue<int?>("RateLimits:CommunityDeleteRefillSeconds") ?? 60;
+            var likeLimit = configuration.GetValue<int?>("RateLimits:CommunityLikeTokenLimit") ?? 30;
+            var likeRefill = configuration.GetValue<int?>("RateLimits:CommunityLikeRefillSeconds") ?? 12;
+            var reportLimit = configuration.GetValue<int?>("RateLimits:CommunityReportTokenLimit") ?? 5;
+            var reportRefill = configuration.GetValue<int?>("RateLimits:CommunityReportRefillSeconds") ?? 4320;
+            if (new[] { createLimit, createRefill, editLimit, editRefill, deleteLimit, deleteRefill,
+                    likeLimit, likeRefill, reportLimit, reportRefill }.Any(value => value < 1))
+                throw new InvalidOperationException("Community rate-limit values must be positive.");
+            options.AddPolicy("community-create", context =>
+                CommunityPartition(context, "community-create", createLimit, createRefill));
+            options.AddPolicy("community-edit", context =>
+                CommunityPartition(context, "community-edit", editLimit, editRefill));
+            options.AddPolicy("community-delete", context =>
+                CommunityPartition(context, "community-delete", deleteLimit, deleteRefill));
+            options.AddPolicy("community-like", context =>
+                CommunityPartition(context, "community-like", likeLimit, likeRefill));
+            options.AddPolicy("community-report", context =>
+                CommunityPartition(context, "community-report", reportLimit, reportRefill));
         });
 
         services.Configure<ApiBehaviorOptions>(options =>

@@ -21,7 +21,25 @@ public sealed class ModerationActionService(IModerationRepository repository) : 
             if (!request.ReasonCode.HasValue)
                 throw new ValidationException("Validation failed.",
                     new Dictionary<string, string[]> { [nameof(request.ReasonCode)] = ["ReasonCode is required."] });
-            var now = DateTimeOffset.UtcNow; var operationId = Guid.NewGuid();
+            var rawNow = DateTimeOffset.UtcNow;
+            var now = rawNow.AddTicks(-(rawNow.Ticks % 10));
+            var operationId = request.OperationId ?? Guid.NewGuid();
+            if (operationId == Guid.Empty)
+                throw new ValidationException("Validation failed.",
+                    new Dictionary<string, string[]> { [nameof(request.OperationId)] = ["OperationId must not be empty."] });
+            var replay = await repository.FindAuditByOperationAsync(operationId, token);
+            if (replay is not null)
+            {
+                if (replay.ModeratorUserId != moderatorId ||
+                    replay.TargetType != request.TargetType || replay.TargetId != request.TargetId ||
+                    replay.Action != ExpectedAction(request.TargetType, hide) ||
+                    replay.ReportId != request.ReportId || replay.ReasonCode != request.ReasonCode ||
+                    replay.Note != NormalizeNote(request.Note))
+                    throw new ConflictException("OperationId was already used for a different moderation action.");
+                return new ModerationActionResponse(request.TargetType, request.TargetId,
+                    hide ? ModerationVisibility.Hidden : ModerationVisibility.Visible,
+                    replay.CreatedAt, replay.OperationId);
+            }
             ModerationAuditAction action;
             try
             {
@@ -43,10 +61,17 @@ public sealed class ModerationActionService(IModerationRepository repository) : 
                         if (hide) profile.Hide(moderatorId, now); else profile.Restore(moderatorId, now);
                         action = hide ? ModerationAuditAction.UserProfileHidden : ModerationAuditAction.UserProfileRestored;
                         break;
+                    case ModerationTargetType.Comment:
+                        var comment = await repository.FindCommentAsync(request.TargetId, token)
+                            ?? throw new NotFoundException("The moderation target was not found.");
+                        if (hide) comment.Hide(moderatorId, now); else comment.RestoreVisibility(moderatorId, now);
+                        action = hide ? ModerationAuditAction.CommentHidden : ModerationAuditAction.CommentRestored;
+                        break;
                     default: throw new NotFoundException("The moderation target was not found.");
                 }
             }
-            catch (ModerationStateConflictException exception) { throw new ConflictException(exception.Message); }
+            catch (Exception exception) when (exception is ModerationStateConflictException or CommentStateConflictException)
+            { throw new ConflictException(exception.Message); }
             ModerationReport? report = null;
             if (request.ReportId.HasValue)
             {
@@ -70,4 +95,20 @@ public sealed class ModerationActionService(IModerationRepository repository) : 
             return new ModerationActionResponse(request.TargetType, request.TargetId,
                 hide ? ModerationVisibility.Hidden : ModerationVisibility.Visible, now, operationId);
         }, ct);
+
+    private static ModerationAuditAction ExpectedAction(ModerationTargetType type, bool hide) => (type, hide) switch
+    {
+        (ModerationTargetType.Story, true) => ModerationAuditAction.StoryHidden,
+        (ModerationTargetType.Story, false) => ModerationAuditAction.StoryRestored,
+        (ModerationTargetType.Episode, true) => ModerationAuditAction.EpisodeHidden,
+        (ModerationTargetType.Episode, false) => ModerationAuditAction.EpisodeRestored,
+        (ModerationTargetType.User, true) => ModerationAuditAction.UserProfileHidden,
+        (ModerationTargetType.User, false) => ModerationAuditAction.UserProfileRestored,
+        (ModerationTargetType.Comment, true) => ModerationAuditAction.CommentHidden,
+        (ModerationTargetType.Comment, false) => ModerationAuditAction.CommentRestored,
+        _ => throw new NotFoundException("The moderation target was not found.")
+    };
+
+    private static string? NormalizeNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 }

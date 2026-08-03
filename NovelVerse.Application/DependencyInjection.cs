@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<IReaderStateService, ReaderStateService>();
         services.AddScoped<IChapterService, ChapterService>();
         services.AddScoped<ICommentService, CommentService>();
+        services.AddSingleton<ICommentTextNormalizer, CommentTextNormalizer>();
         services.AddScoped<ICreatorService, CreatorService>();
         services.AddScoped<IModerationReportService, ModerationReportService>();
         services.AddScoped<IModerationActionService, ModerationActionService>();

@@ -26,11 +26,41 @@ public sealed class ModerationReportConfiguration : IEntityTypeConfiguration<Mod
         b.Property(x => x.ReviewedAt).HasColumnName("reviewed_at").HasColumnType("timestamptz");
         b.Property(x => x.ResolvedAt).HasColumnName("resolved_at").HasColumnType("timestamptz");
         b.Property(x => x.Version).HasColumnName("version").IsConcurrencyToken();
+        b.HasAlternateKey(x => new { x.Id, x.TargetType, x.TargetId })
+            .HasName("ak_moderation_reports_id_target_type_target_id");
         b.HasIndex(x => new { x.TargetType, x.TargetId });
         b.HasIndex(x => new { x.ReporterUserId, x.CreatedAt });
         b.HasIndex(x => new { x.Status, x.CreatedAt });
         b.HasIndex(x => new { x.ReporterUserId, x.TargetType, x.TargetId, x.Reason })
             .IsUnique().HasFilter("\"status\" IN ('Open', 'UnderReview')");
+    }
+}
+
+public sealed class CommentReportEvidenceConfiguration : IEntityTypeConfiguration<CommentReportEvidence>
+{
+    public void Configure(EntityTypeBuilder<CommentReportEvidence> b)
+    {
+        b.ToTable("comment_report_evidence", table =>
+        {
+            table.HasCheckConstraint("ck_comment_report_evidence_target_type", "target_type = 'Comment'");
+            table.HasCheckConstraint("ck_comment_report_evidence_integrity_hash_length", "octet_length(integrity_hash) = 32");
+        });
+        b.HasKey(x => x.ReportId);
+        b.Property(x => x.ReportId).HasColumnName("report_id");
+        b.Property(x => x.CommentId).HasColumnName("comment_id");
+        b.Property(x => x.TargetType).HasColumnName("target_type").HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.BodySnapshot).HasColumnName("body_snapshot").HasMaxLength(4000);
+        b.Property(x => x.IsSpoiler).HasColumnName("is_spoiler");
+        b.Property(x => x.CommentCreatedAt).HasColumnName("comment_created_at").HasColumnType("timestamptz");
+        b.Property(x => x.CommentEditedAt).HasColumnName("comment_edited_at").HasColumnType("timestamptz");
+        b.Property(x => x.EvidenceCreatedAt).HasColumnName("evidence_created_at").HasColumnType("timestamptz");
+        b.Property(x => x.IntegrityHash).HasColumnName("integrity_hash").HasColumnType("bytea").HasMaxLength(32);
+        b.HasOne<ModerationReport>().WithOne(x => x.CommentEvidence)
+            .HasForeignKey<CommentReportEvidence>(x => new { x.ReportId, x.TargetType, x.CommentId })
+            .HasPrincipalKey<ModerationReport>(x => new { x.Id, x.TargetType, x.TargetId })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Comment).WithMany().HasForeignKey(x => x.CommentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.CommentId, x.EvidenceCreatedAt });
     }
 }
 

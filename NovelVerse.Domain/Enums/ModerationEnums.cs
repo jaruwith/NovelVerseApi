@@ -1,6 +1,6 @@
 namespace NovelVerse.Domain.Enums;
 
-public enum ModerationTargetType { Story, Episode, User }
+public enum ModerationTargetType { Story, Episode, User, Comment }
 public enum ModerationReason
 {
     Spam, Copyright, Harassment, Hate, SexualContent, Violence,
@@ -13,5 +13,6 @@ public enum ModerationAuditAction
 {
     ReportAssigned, ReportReviewStarted, ReportDismissed, ReportActionTaken,
     StoryHidden, StoryRestored, EpisodeHidden, EpisodeRestored,
-    UserProfileHidden, UserProfileRestored
+    UserProfileHidden, UserProfileRestored,
+    CommentHidden, CommentRestored
 }
