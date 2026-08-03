@@ -6,6 +6,8 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -77,10 +79,15 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                 var pending = (await migrationDb.Database.GetPendingMigrationsAsync()).ToArray();
                 migrationTimer.Stop();
 
-                Assert.Equal(13, applied.Length);
-                Assert.Equal("20260801155124_AddReaderNavigationAdjacencyIndex", applied[^1]);
+                Assert.Equal(16, applied.Length);
+                Assert.Equal("20260803123612_EnforceCommunityReportEvidenceIntegrity", applied[^1]);
                 Assert.Equal(1, applied.Count(x => x == "20260801155124_AddReaderNavigationAdjacencyIndex"));
                 Assert.Empty(pending);
+                var downgrade = await Assert.ThrowsAsync<PostgresException>(() => migrationDb
+                    .GetService<IMigrator>()
+                    .MigrateAsync("20260803062224_AddCommunityModerationPrivacyClosure"));
+                Assert.Equal(PostgresErrorCodes.RaiseException, downgrade.SqlState);
+                Assert.Equal(16, (await migrationDb.Database.GetAppliedMigrationsAsync()).Count());
                 output.WriteLine($"Migrations: {applied.Length}; final: {applied[^1]}; duration: {migrationTimer.Elapsed}");
             }
 
@@ -124,11 +131,14 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
 
             var creator = await CreateActivatedUser(client, runId, "creator-a", "Clean Proof Creator A");
             var ordinaryUser = await CreateActivatedUser(client, runId, "user-b", "Clean Proof User B");
+            var communityUser = await CreateActivatedUser(client, runId, "community-user", "Clean Proof Community User");
             var moderator = await CreateActivatedUser(client, runId, "moderator", "Clean Proof Moderator");
             await SetModeratorRole(client, moderator.UserId);
             moderator = await SignIn(client, moderator.ProviderSubject, moderator.Email, moderator.DisplayName);
 
             var story = await CreatePublishedStory(client, creator, runId);
+            await AssertCommunityFoundation(
+                client, communityUser, creator, moderator, story, postgres.GetConnectionString());
             var creatorProfileId = await Scalar<Guid>(
                 postgres.GetConnectionString(),
                 """SELECT "id" FROM "user_profiles" WHERE "user_id" = @userId""",
@@ -800,7 +810,9 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            Assert.Equal(new SocialPrivacyResult(0, 0, 1), result);
+            Assert.Equal(new SocialPrivacyResult(0, 0, 1, ReportsUnlinked: 1), result);
+            Assert.Equal(1, await db.ModerationReports.CountAsync(report =>
+                report.ReporterUserId == null && report.CommentEvidence != null));
             Assert.False(await db.UserProfiles.AnyAsync(x =>
                 x.Id == deletingCreatorProfileId));
             Assert.Equal(1, await db.CreatorFollows.CountAsync(x =>
@@ -935,6 +947,7 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
         Assert.Equal(HttpStatusCode.Created, createEpisode.StatusCode);
         using var episodeJson = JsonDocument.Parse(await createEpisode.Content.ReadAsStringAsync());
         var episodeId = episodeJson.RootElement.GetProperty("id").GetGuid();
+        var episodeSlug = episodeJson.RootElement.GetProperty("slug").GetString()!;
 
         var content = await client.PutAsJsonAsync($"/api/v1/creator/stories/{storyId}/episodes/{episodeId}/content", new
         {
@@ -944,7 +957,231 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/creator/stories/{storyId}/publish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/creator/stories/{storyId}/episodes/{episodeId}/publish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/stories/{creator.CreatorSlug}/{storySlug}")).StatusCode);
-        return new(storyId, storySlug);
+        return new(storyId, storySlug, episodeId, episodeSlug);
+    }
+
+    private async Task AssertCommunityFoundation(
+        HttpClient client,
+        TestUser reader,
+        TestUser creator,
+        TestUser moderator,
+        TestStory story,
+        string connectionString)
+    {
+        var storyPath = $"/api/v1/stories/{Uri.EscapeDataString(creator.CreatorSlug)}/{Uri.EscapeDataString(story.StorySlug)}/comments";
+        var episodePath = $"/api/v1/stories/{Uri.EscapeDataString(creator.CreatorSlug)}/{Uri.EscapeDataString(story.StorySlug)}/episodes/{Uri.EscapeDataString(story.EpisodeSlug)}/comments";
+        Authorize(client, reader.AccessToken);
+
+        async Task<(HttpStatusCode Status, JsonDocument Json)> Create(
+            string path, string key, string body, bool spoiler = false)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path)
+            {
+                Content = JsonContent.Create(new { body, isSpoiler = spoiler })
+            };
+            request.Headers.Add("Idempotency-Key", key);
+            var response = await client.SendAsync(request);
+            var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? string.Empty);
+            return (response.StatusCode, json);
+        }
+
+        Authorize(client, creator.AccessToken);
+        using (var oversizedRequest = new HttpRequestMessage(HttpMethod.Post, storyPath)
+        {
+            Content = JsonContent.Create(new { body = new string('x', 17 * 1024), isSpoiler = false })
+        })
+        {
+            oversizedRequest.Headers.Add("Idempotency-Key", "clean-community-oversized");
+            using var oversized = await client.SendAsync(oversizedRequest);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+            Assert.Equal("application/problem+json", oversized.Content.Headers.ContentType?.MediaType);
+        }
+        Authorize(client, reader.AccessToken);
+
+        var root = await Create(storyPath, "clean-community-story", "สวัสดี\r\n🙂", true);
+        Assert.Equal(HttpStatusCode.Created, root.Status);
+        Assert.Equal("สวัสดี\n🙂", root.Json.RootElement.GetProperty("body").GetString());
+        var rootId = root.Json.RootElement.GetProperty("id").GetGuid();
+        var rootTag = root.Json.RootElement.GetProperty("editTag").GetString()!;
+        AssertOwnerProjection(root.Json.RootElement);
+
+        var replay = await Create(storyPath, "clean-community-story", "สวัสดี\r\n🙂", true);
+        Assert.Equal(HttpStatusCode.OK, replay.Status);
+        Assert.Equal(rootId, replay.Json.RootElement.GetProperty("id").GetGuid());
+        AssertOwnerProjection(replay.Json.RootElement);
+
+        var episodeRoot = await Create(episodePath, "clean-community-episode", "Episode discussion");
+        Assert.Equal(HttpStatusCode.Created, episodeRoot.Status);
+
+        var reply = await Create($"/api/v1/comments/{rootId}/replies", "clean-community-reply", "Reply");
+        Assert.Equal(HttpStatusCode.Created, reply.Status);
+        var replyId = reply.Json.RootElement.GetProperty("id").GetGuid();
+        AssertOwnerProjection(reply.Json.RootElement);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        foreach (var path in new[]
+        {
+            storyPath + "?sort=OLDEST&pageSize=20",
+            storyPath + "?sort=NEWEST&pageSize=20",
+            episodePath,
+            $"/api/v1/comments/{rootId}/replies"
+        })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            using var anonymousPage = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            foreach (var item in anonymousPage.RootElement.GetProperty("items").EnumerateArray())
+            {
+                Assert.False(item.GetProperty("isOwnedByViewer").GetBoolean());
+                Assert.False(item.GetProperty("canEdit").GetBoolean());
+                Assert.False(item.GetProperty("canDelete").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, item.GetProperty("editTag").ValueKind);
+            }
+        }
+
+        Authorize(client, reader.AccessToken);
+        using (var ownerPage = JsonDocument.Parse(await client.GetStringAsync(storyPath)))
+        {
+            var ownerRoot = ownerPage.RootElement.GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("id").GetGuid() == rootId);
+            AssertOwnerProjection(ownerRoot);
+        }
+        using var edit = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/comments/{rootId}")
+        {
+            Content = JsonContent.Create(new { body = "Edited clean proof", isSpoiler = false })
+        };
+        edit.Headers.TryAddWithoutValidation("If-Match", rootTag);
+        using var editResponse = await client.SendAsync(edit);
+        Assert.Equal(HttpStatusCode.OK, editResponse.StatusCode);
+        var editedTag = editResponse.Headers.ETag?.Tag;
+        Assert.False(string.IsNullOrWhiteSpace(editedTag));
+
+        using var stale = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/comments/{rootId}")
+        {
+            Content = JsonContent.Create(new { body = "Stale", isSpoiler = false })
+        };
+        stale.Headers.TryAddWithoutValidation("If-Match", rootTag);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.SendAsync(stale)).StatusCode);
+
+        Authorize(client, creator.AccessToken);
+        using (var like = await client.PutAsync($"/api/v1/comments/{rootId}/like", null))
+        {
+            Assert.Equal(HttpStatusCode.OK, like.StatusCode);
+            using var likeJson = JsonDocument.Parse(await like.Content.ReadAsStringAsync());
+            Assert.Equal(1, likeJson.RootElement.GetProperty("likeCount").GetInt32());
+            Assert.True(likeJson.RootElement.GetProperty("isLikedByViewer").GetBoolean());
+        }
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PutAsync($"/api/v1/comments/{rootId}/like", null)).StatusCode);
+        using var report = await client.PostAsJsonAsync($"/api/v1/comments/{rootId}/reports", new
+        {
+            reason = "HARASSMENT",
+            comment = "Clean database Community C proof"
+        });
+        Assert.Equal(HttpStatusCode.Created, report.StatusCode);
+        using var reportJson = JsonDocument.Parse(await report.Content.ReadAsStringAsync());
+        var reportId = reportJson.RootElement.GetProperty("id").GetGuid();
+        Assert.Equal(1L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM comment_report_evidence WHERE report_id = @reportId AND comment_id = @commentId",
+            new NpgsqlParameter("reportId", reportId), new NpgsqlParameter("commentId", rootId)));
+        Assert.Equal(1L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM pg_constraint WHERE conname = 'ak_moderation_reports_id_target_type_target_id'"));
+        Assert.Equal(1L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM pg_constraint WHERE conname = 'FK_comment_report_evidence_moderation_reports_report_id_target~' AND contype = 'f'"));
+        Assert.Equal(1L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM pg_constraint WHERE conname = 'ck_comment_report_evidence_integrity_hash_length' AND contype = 'c'"));
+        Assert.Equal(32, await Scalar<int>(connectionString,
+            "SELECT octet_length(integrity_hash) FROM comment_report_evidence WHERE report_id = @reportId",
+            new NpgsqlParameter("reportId", reportId)));
+
+        Authorize(client, moderator.AccessToken);
+        using (var hide = await client.PostAsJsonAsync("/api/v1/moderation/actions/hide", new
+        {
+            targetType = "COMMENT", targetId = rootId, reportId, reasonCode = "HARASSMENT",
+            note = "Clean database Community C proof", operationId = Guid.NewGuid()
+        }))
+            Assert.Equal(HttpStatusCode.OK, hide.StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+        using (var concealed = JsonDocument.Parse(await client.GetStringAsync(storyPath)))
+            Assert.DoesNotContain(concealed.RootElement.GetProperty("items").EnumerateArray(),
+                item => item.GetProperty("id").GetGuid() == rootId);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/v1/comments/{rootId}/replies")).StatusCode);
+        Authorize(client, moderator.AccessToken);
+        using (var restore = await client.PostAsJsonAsync("/api/v1/moderation/actions/restore", new
+        {
+            targetType = "COMMENT", targetId = rootId, reportId = (Guid?)null, reasonCode = "OTHER",
+            note = "Clean database Community C restore", operationId = Guid.NewGuid()
+        }))
+            Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        Authorize(client, creator.AccessToken);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.DeleteAsync($"/api/v1/comments/{rootId}/like")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.DeleteAsync($"/api/v1/comments/{rootId}/like")).StatusCode);
+
+        Authorize(client, reader.AccessToken);
+        using var postModerationPage = JsonDocument.Parse(await client.GetStringAsync(storyPath));
+        var postModerationTag = postModerationPage.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == rootId)
+            .GetProperty("editTag").GetString()!;
+
+        var replyTag = reply.Json.RootElement.GetProperty("editTag").GetString()!;
+        using var deleteReply = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/comments/{replyId}");
+        deleteReply.Headers.TryAddWithoutValidation("If-Match", replyTag);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(deleteReply)).StatusCode);
+
+        var visibleReply = await Create($"/api/v1/comments/{rootId}/replies", "clean-community-reply-2", "Visible reply");
+        Assert.Equal(HttpStatusCode.Created, visibleReply.Status);
+        using (var limitedRequest = new HttpRequestMessage(HttpMethod.Post, storyPath)
+        {
+            Content = JsonContent.Create(new { body = "must not persist", isSpoiler = false })
+        })
+        {
+            limitedRequest.Headers.Add("Idempotency-Key", "clean-community-limited");
+            using var limited = await client.SendAsync(limitedRequest);
+            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+            Assert.Equal("application/problem+json", limited.Content.Headers.ContentType?.MediaType);
+            Assert.NotNull(limited.Headers.RetryAfter);
+        }
+        Authorize(client, creator.AccessToken);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PutAsync($"/api/v1/comments/{rootId}/like", null)).StatusCode);
+        Authorize(client, reader.AccessToken);
+        using var deleteRoot = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/comments/{rootId}");
+        deleteRoot.Headers.TryAddWithoutValidation("If-Match", postModerationTag);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(deleteRoot)).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        using var tombstones = JsonDocument.Parse(await client.GetStringAsync(storyPath));
+        var tombstone = tombstones.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == rootId);
+        Assert.True(tombstone.GetProperty("isTombstone").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, tombstone.GetProperty("body").ValueKind);
+        Assert.False(tombstone.GetProperty("isOwnedByViewer").GetBoolean());
+        Assert.False(tombstone.GetProperty("canEdit").GetBoolean());
+        Assert.False(tombstone.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, tombstone.GetProperty("editTag").ValueKind);
+        Assert.Equal(0L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM comment_likes WHERE comment_id = @commentId",
+            new NpgsqlParameter("commentId", rootId)));
+
+        Assert.Equal(16L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(1L, await Scalar<long>(connectionString,
+            "SELECT count(*) FROM community_threads WHERE story_id = @storyId",
+            new NpgsqlParameter("storyId", story.StoryId)));
+        output.WriteLine("Community A/C: CRUD, replay, Like/Unlike, report evidence, moderator Hide/Restore, anonymous concealment, edit conflict, delete/tombstone and schema proof passed.");
+
+        static void AssertOwnerProjection(JsonElement comment)
+        {
+            Assert.True(comment.GetProperty("isOwnedByViewer").GetBoolean());
+            Assert.True(comment.GetProperty("canEdit").GetBoolean());
+            Assert.True(comment.GetProperty("canDelete").GetBoolean());
+            Assert.Equal(JsonValueKind.String, comment.GetProperty("editTag").ValueKind);
+        }
     }
 
     private static async Task Moderation(HttpClient client, string action, string targetType, Guid targetId)
@@ -1200,5 +1437,5 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
         string DisplayName,
         string CreatorSlug);
 
-    private sealed record TestStory(Guid StoryId, string StorySlug);
+    private sealed record TestStory(Guid StoryId, string StorySlug, Guid EpisodeId, string EpisodeSlug);
 }

@@ -223,6 +223,253 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.ToTable("comic_pages", (string)null);
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Comment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<string>("Body")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CreationIdempotencyKeyHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("creation_idempotency_key_hash");
+
+                    b.Property<byte[]>("CreationRequestHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("creation_request_hash");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletionKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("deletion_kind");
+
+                    b.Property<DateTimeOffset?>("EditedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("edited_at");
+
+                    b.Property<bool>("IsSpoiler")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_spoiler");
+
+                    b.Property<Guid?>("ModeratedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("moderated_by_user_id");
+
+                    b.Property<DateTimeOffset?>("ModerationUpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("moderation_updated_at");
+
+                    b.Property<string>("ModerationVisibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Visible")
+                        .HasColumnName("moderation_visibility");
+
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_comment_id");
+
+                    b.Property<Guid>("ThreadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("thread_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "ThreadId")
+                        .HasName("ak_comments_id_thread_id");
+
+                    b.HasIndex("ModeratedByUserId");
+
+                    b.HasIndex("AuthorUserId", "CreationIdempotencyKeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_comments_author_idempotency")
+                        .HasFilter("author_user_id IS NOT NULL");
+
+                    b.HasIndex("AuthorUserId", "Id")
+                        .HasDatabaseName("ix_comments_author_id");
+
+                    b.HasIndex("ThreadId", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_comments_visible_roots_thread_created_id")
+                        .HasFilter("parent_comment_id IS NULL AND moderation_visibility = 'Visible'");
+
+                    b.HasIndex("AuthorUserId", "ThreadId", "ParentCommentId", "CreatedAt")
+                        .HasDatabaseName("ix_comments_recent_duplicate");
+
+                    b.HasIndex("ParentCommentId", "ThreadId", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_comments_parent_thread_created_id");
+
+                    b.ToTable("comments", null, t =>
+                        {
+                            t.HasTrigger("trg_comments_one_level_reply");
+
+                            t.HasCheckConstraint("ck_comments_idempotency_hash_lengths", "octet_length(creation_idempotency_key_hash) = 32 AND octet_length(creation_request_hash) = 32");
+
+                            t.HasCheckConstraint("ck_comments_parent_not_self", "parent_comment_id IS NULL OR parent_comment_id <> id");
+
+                            t.HasCheckConstraint("ck_comments_state", "(deletion_kind = 'None' AND author_user_id IS NOT NULL AND body IS NOT NULL AND length(btrim(body)) > 0 AND deleted_at IS NULL) OR (deletion_kind = 'Author' AND author_user_id IS NOT NULL AND body IS NULL AND is_spoiler = FALSE AND deleted_at IS NOT NULL) OR (deletion_kind = 'Account' AND author_user_id IS NULL AND body IS NULL AND is_spoiler = FALSE AND deleted_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_comments_timestamp_order", "updated_at >= created_at AND (edited_at IS NULL OR edited_at >= created_at) AND (deleted_at IS NULL OR deleted_at >= created_at) AND (moderation_updated_at IS NULL OR moderation_updated_at >= created_at)");
+
+                            t.HasCheckConstraint("ck_comments_version_nonnegative", "version >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommentLike", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comment_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommentId");
+
+                    b.HasIndex("UserId", "CommentId")
+                        .IsUnique();
+
+                    b.ToTable("comment_likes", (string)null);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommentReportEvidence", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
+
+                    b.Property<string>("BodySnapshot")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("body_snapshot");
+
+                    b.Property<DateTimeOffset>("CommentCreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("comment_created_at");
+
+                    b.Property<DateTimeOffset?>("CommentEditedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("comment_edited_at");
+
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comment_id");
+
+                    b.Property<DateTimeOffset>("EvidenceCreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("evidence_created_at");
+
+                    b.Property<byte[]>("IntegrityHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("integrity_hash");
+
+                    b.Property<bool>("IsSpoiler")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_spoiler");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("target_type");
+
+                    b.HasKey("ReportId");
+
+                    b.HasIndex("CommentId", "EvidenceCreatedAt");
+
+                    b.HasIndex("ReportId", "TargetType", "CommentId")
+                        .IsUnique();
+
+                    b.ToTable("comment_report_evidence", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_comment_report_evidence_integrity_hash_length", "octet_length(integrity_hash) = 32");
+
+                            t.HasCheckConstraint("ck_comment_report_evidence_target_type", "target_type = 'Comment'");
+                        });
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommunityThread", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("EpisodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("episode_id");
+
+                    b.Property<Guid?>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpisodeId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_community_threads_episode_id")
+                        .HasFilter("episode_id IS NOT NULL");
+
+                    b.HasIndex("StoryId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_community_threads_story_id")
+                        .HasFilter("story_id IS NOT NULL");
+
+                    b.ToTable("community_threads", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_community_threads_exactly_one_target", "num_nonnulls(story_id, episode_id) = 1");
+                        });
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.CreatorFollow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1065,7 +1312,7 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("reason");
 
-                    b.Property<Guid>("ReporterUserId")
+                    b.Property<Guid?>("ReporterUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("reporter_user_id");
 
@@ -1108,6 +1355,9 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "TargetType", "TargetId")
+                        .HasName("ak_moderation_reports_id_target_type_target_id");
 
                     b.HasIndex("AssignedModeratorUserId");
 
@@ -1822,6 +2072,85 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.Navigation("Episode");
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Comment", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModeratedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.CommunityThread", "Thread")
+                        .WithMany()
+                        .HasForeignKey("ThreadId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.Comment", "ParentComment")
+                        .WithMany("Replies")
+                        .HasForeignKey("ParentCommentId", "ThreadId")
+                        .HasPrincipalKey("Id", "ThreadId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ParentComment");
+
+                    b.Navigation("Thread");
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommentLike", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.Comment", null)
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommentReportEvidence", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.Comment", "Comment")
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("NovelVerse.Domain.Entities.ModerationReport", null)
+                        .WithOne("CommentEvidence")
+                        .HasForeignKey("NovelVerse.Domain.Entities.CommentReportEvidence", "ReportId", "TargetType", "CommentId")
+                        .HasPrincipalKey("NovelVerse.Domain.Entities.ModerationReport", "Id", "TargetType", "TargetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Comment");
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.CommunityThread", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.Episode", "Episode")
+                        .WithMany()
+                        .HasForeignKey("EpisodeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.Story", "Story")
+                        .WithMany()
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Episode");
+
+                    b.Navigation("Story");
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.CreatorFollow", b =>
                 {
                     b.HasOne("NovelVerse.Domain.Entities.UserProfile", null)
@@ -1941,8 +2270,7 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.HasOne("NovelVerse.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("ReporterUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.ReadingProgress", b =>
@@ -2115,6 +2443,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.Navigation("Episode");
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Comment", b =>
+                {
+                    b.Navigation("Replies");
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.Episode", b =>
                 {
                     b.Navigation("ComicPages");
@@ -2122,6 +2455,11 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.Navigation("ContentBlocks");
 
                     b.Navigation("VideoContent");
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.ModerationReport", b =>
+                {
+                    b.Navigation("CommentEvidence");
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.Story", b =>

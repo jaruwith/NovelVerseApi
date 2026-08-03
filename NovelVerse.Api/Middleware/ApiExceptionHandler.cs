@@ -52,6 +52,16 @@ public sealed class ApiExceptionHandler(
                 "Episode state conflict",
                 "episode_state_conflict",
                 episodeConflict.Message),
+            CommentStateConflictException commentConflict => (
+                StatusCodes.Status409Conflict,
+                "Comment state conflict",
+                "comment_state_conflict",
+                commentConflict.Message),
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => (
+                StatusCodes.Status413PayloadTooLarge,
+                "Payload too large",
+                "payload_too_large",
+                "The request body exceeded the allowed size."),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred",

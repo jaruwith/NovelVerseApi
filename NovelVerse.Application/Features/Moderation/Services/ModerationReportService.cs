@@ -6,6 +6,8 @@ using NovelVerse.Application.Features.Moderation.Responses;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
 using NovelVerse.Domain.Exceptions;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace NovelVerse.Application.Features.Moderation.Services;
 
@@ -14,7 +16,10 @@ public sealed class ModerationReportService(IModerationRepository repository) : 
     public Task<ModerationReportResponse> SubmitAsync(Guid reporterId, CreateModerationReportRequest request, CancellationToken ct) =>
         repository.ExecuteAsync(async token =>
         {
+            await repository.RequireActiveActorAsync(reporterId, token);
             if (request.TargetId == Guid.Empty) throw Validation(nameof(request.TargetId), "TargetId is required.");
+            if (request.TargetType == ModerationTargetType.Comment)
+                throw Validation(nameof(request.TargetType), "Use the Comment report route for COMMENT targets.");
             if (!request.Reason.HasValue) throw Validation(nameof(request.Reason), "Reason is required.");
             if (request.Comment?.Trim().Length > 1000) throw Validation(nameof(request.Comment), "Comment must not exceed 1000 characters.");
             if (request.TargetType == ModerationTargetType.User && request.TargetId == reporterId)
@@ -26,6 +31,32 @@ public sealed class ModerationReportService(IModerationRepository repository) : 
             var report = new ModerationReport(Guid.NewGuid(), reporterId, request.TargetType, request.TargetId,
                 request.Reason.Value, request.Comment, DateTimeOffset.UtcNow);
             repository.Add(report);
+            return new ModerationReportResponse(report.Id, report.Status, report.CreatedAt);
+        }, ct);
+
+    public Task<ModerationReportResponse> SubmitCommentAsync(
+        Guid reporterId, Guid commentId, CreateCommentReportRequest request, CancellationToken ct) =>
+        repository.ExecuteAsync(async token =>
+        {
+            if (!request.Reason.HasValue) throw Validation(nameof(request.Reason), "Reason is required.");
+            if (request.Comment?.Trim().Length > 1000)
+                throw Validation(nameof(request.Comment), "Comment must not exceed 1000 characters.");
+            await repository.RequireActiveActorAsync(reporterId, token);
+            var comment = await repository.FindReportableCommentAsync(commentId, token)
+                ?? throw new NotFoundException("The report target was not found.");
+            if (await repository.ActiveDuplicateExistsAsync(
+                    reporterId, ModerationTargetType.Comment, commentId, request.Reason.Value, token))
+                throw new ConflictException("An active report already exists for this target and reason.");
+
+            var now = DateTimeOffset.UtcNow;
+            var report = new ModerationReport(Guid.NewGuid(), reporterId, ModerationTargetType.Comment,
+                commentId, request.Reason.Value, request.Comment, now);
+            var canonical = $"comment-report-v1\n{comment.Id:D}\n{comment.Body}\n{comment.IsSpoiler}\n" +
+                $"{comment.CreatedAt:O}\n{comment.EditedAt:O}\n{request.Reason.Value}";
+            var evidence = new CommentReportEvidence(report.Id, comment.Id, comment.Body!, comment.IsSpoiler,
+                comment.CreatedAt, comment.EditedAt, now, SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+            repository.Add(report);
+            repository.Add(evidence);
             return new ModerationReportResponse(report.Id, report.Status, report.CreatedAt);
         }, ct);
 
@@ -71,7 +102,7 @@ public sealed class ModerationReportService(IModerationRepository repository) : 
 
     private static ModerationReportDetailResponse Map(ModerationReport x) => new(x.Id, x.ReporterUserId,
         x.TargetType, x.TargetId, x.Reason, x.Comment, x.Status, x.AssignedModeratorUserId,
-        x.ResolutionNote, x.CreatedAt, x.UpdatedAt, x.ReviewedAt, x.ResolvedAt);
+        x.ResolutionNote, x.CreatedAt, x.UpdatedAt, x.ReviewedAt, x.ResolvedAt, null);
     private static ValidationException Validation(string field, string message) =>
         new("Validation failed.", new Dictionary<string, string[]> { [field] = [message] });
 }

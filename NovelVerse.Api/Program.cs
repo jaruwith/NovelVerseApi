@@ -40,6 +40,13 @@ if (!app.Environment.IsDevelopment())
 
 app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
 
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.Value?.Contains("/comments", StringComparison.Ordinal) == true)
+        context.Response.Headers.CacheControl = "no-store";
+    await next(context);
+});
+
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseRequestTimeouts();

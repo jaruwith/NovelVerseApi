@@ -14,7 +14,7 @@ public sealed class ModerationReport
         Status = ModerationReportStatus.Open; CreatedAt = UpdatedAt = now;
     }
     public Guid Id { get; private set; }
-    public Guid ReporterUserId { get; private set; }
+    public Guid? ReporterUserId { get; private set; }
     public ModerationTargetType TargetType { get; private set; }
     public Guid TargetId { get; private set; }
     public ModerationReason Reason { get; private set; }
@@ -27,6 +27,15 @@ public sealed class ModerationReport
     public DateTimeOffset? ReviewedAt { get; private set; }
     public DateTimeOffset? ResolvedAt { get; private set; }
     public int Version { get; private set; }
+    public CommentReportEvidence? CommentEvidence { get; private set; }
+
+    public void UnlinkReporter(DateTimeOffset now)
+    {
+        if (ReporterUserId is null) return;
+        ReporterUserId = null;
+        UpdatedAt = now;
+        Version++;
+    }
 
     public void StartReview(Guid moderatorId, DateTimeOffset now)
     {

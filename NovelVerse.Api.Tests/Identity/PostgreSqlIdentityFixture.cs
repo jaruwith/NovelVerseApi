@@ -67,7 +67,8 @@ public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
 
     public WebApplicationFactory<Program> RequireFactory()
     {
-        if (Factory is null) throw new InvalidOperationException(UnavailableReason ?? "Docker is unavailable.");
+        if (Factory is null || UnavailableReason is not null)
+            throw new InvalidOperationException(UnavailableReason ?? "Docker is unavailable.");
         return Factory;
     }
 }
