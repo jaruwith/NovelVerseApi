@@ -225,3 +225,56 @@ Deployment C still owns ACR/ACA publication and identity, environment ingress
 and TLS, Key Vault/Managed Identity, managed PostgreSQL and database roles,
 durable media, monitoring/alerts, and Beta configuration. No Beta or Production
 readiness is claimed here.
+
+## First GitHub-hosted execution (2026-08-08)
+
+The first approved push preserved the local-only evidence above and exposed two
+hosted portability defects. Backend PR run `31259461119` failed because one
+clean-database test launched `powershell.exe` on Ubuntu; commit
+`6f5f517dca43d9d3eeef6c19091a49def54a6784` selected `pwsh` on non-Windows
+runners. The hosted artifact workflow could not be dispatched before it existed
+on the default branch, so commit `a1e288b213b6ee66703be8525153c56037f144dd`
+added the trusted feature-branch push trigger. A later artifact run
+`31260770840` proved the full source, migration, image, and smoke path but failed
+the SARIF step because Trivy's SARIF mode did not inherit the requested severity
+filter. Commit `d99053d867fcb147f2d6a0a6a8740832173a6212` set
+`limit-severities-for-sarif: true`; no vulnerability was suppressed and the
+scanner still exits non-zero for every High or Critical result.
+
+The final hosted Backend PR validation run `31261072724` passed at commit
+`d99053d867fcb147f2d6a0a6a8740832173a6212`. The final immutable-artifact run
+`31261070912` passed in 11 minutes 5 seconds and included 255/255 tests, the
+NuGet direct/transitive gate, the disposable PostgreSQL migration proof, API and
+migration image builds, packaged migration smoke, exact-archive Trivy scans,
+SPDX 2.3 SBOMs, component-manifest generation, GitHub attestations, artifact
+retention, and the whitespace gate.
+
+The retained component manifest binds workflow run `31261070912` and the exact
+source commit to:
+
+- API image digest
+  `sha256:9f71188c296114a55844232112655bf8b295df5c62f793838ce6789d7152deca`
+  and archive SHA-256
+  `04e2992fe01622dce1345d522555f4f1fafc4eff6342476eeb17e26eaac6f4cc`;
+- migration image digest
+  `sha256:b9ccfae1a964ccc44984c30a33852655a1248602d4eacec47d732c4cecd1b56b`
+  and archive SHA-256
+  `7e493000bbb1dadfdb63d4697432b1d903d252264a67224cdf790fe66e72f291`;
+- migration executable archive SHA-256
+  `79baaa1172515f9f0af2698d44fd56371ed0b778d4e8431e4d084a405bce40c2`;
+- API and migration SPDX hashes
+  `e3494d880513a009d4506409fd5477e4a053dfd2b2a0d988df3855fe2aa3cff2`
+  and
+  `4d4b6bceae92e4a92b9abce6fb3ae32b12d74f9481197acd231e082f939d8058`.
+
+The retained GitHub artifact was downloaded from the same run, was non-empty,
+and every archive, SBOM, and SARIF hash matched the manifest. Both SARIF files
+parsed with zero results. `gh attestation verify` accepted all six attested
+subjects while enforcing repository `jaruwith/NovelVerseApi`, signer workflow
+`.github/workflows/backend-artifacts.yml`, source commit
+`d99053d867fcb147f2d6a0a6a8740832173a6212`, and a GitHub-hosted runner.
+
+The only final hosted annotation is GitHub's Node 20 action-runtime deprecation
+notice for several fully SHA-pinned actions, which GitHub currently executes on
+Node 24. It is a future action-pin maintenance item, not a failed security gate.
+No production secret, token, or connection string was found in reviewed logs.
