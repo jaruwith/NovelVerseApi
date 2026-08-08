@@ -234,7 +234,11 @@ clean-database test launched `powershell.exe` on Ubuntu; commit
 `6f5f517dca43d9d3eeef6c19091a49def54a6784` selected `pwsh` on non-Windows
 runners. The hosted artifact workflow could not be dispatched before it existed
 on the default branch, so commit `a1e288b213b6ee66703be8525153c56037f144dd`
-added the trusted feature-branch push trigger. A later artifact run
+added the trusted feature-branch push trigger. Its first hosted artifact run
+`31260361925` then failed 254/255 when the existing million-row Community
+performance test timed out while reading after 6 minutes 55 seconds. The same
+source subsequently passed 255/255 in hosted PR validation; no product or
+performance threshold was changed to conceal that failure. A later artifact run
 `31260770840` proved the full source, migration, image, and smoke path but failed
 the SARIF step because Trivy's SARIF mode did not inherit the requested severity
 filter. Commit `d99053d867fcb147f2d6a0a6a8740832173a6212` set
