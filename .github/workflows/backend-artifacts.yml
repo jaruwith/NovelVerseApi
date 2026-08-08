@@ -1,0 +1,223 @@
+name: Backend immutable artifacts
+
+on:
+  push:
+    branches: [main, feature/deployment-architecture]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      coordinated_version:
+        description: Coordinated SemVer (leave empty for a main snapshot identity)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: backend-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__NovelVerse: Host=127.0.0.1;Port=5432;Database=novelverse_ci;Username=postgres;Password=ci-only-not-production
+      Jwt__Issuer: NovelVerse.CI
+      Jwt__Audience: NovelVerse.CI.Client
+      Jwt__SigningKey: DEPLOYMENT_B_CI_ONLY_SIGNING_KEY_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      Notifications__Cursor__CurrentKeyId: deployment-b-ci
+      Notifications__Cursor__CurrentKeyBase64: MDEyMzQ1Njc4OUFCQ0RFRkdISUpLTE1OT1BRUlNUVVY=
+      Notifications__Worker__Enabled: "false"
+    steps:
+      - name: Check out exact source commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.302
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+
+      - name: Resolve immutable release identity
+        id: identity
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.coordinated_version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            version="$REQUESTED_VERSION"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="0.0.0-main+${GITHUB_SHA}"
+          fi
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ &&
+                ! "$version" =~ ^0\.0\.0-main\+[a-f0-9]{40}$ ]]; then
+            echo "Invalid coordinated version identity." >&2
+            exit 2
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore, build, test, and audit source
+        run: |
+          dotnet tool restore
+          dotnet restore NovelVerseApi.slnx
+          dotnet build NovelVerseApi.slnx --configuration Release --no-restore
+          dotnet test NovelVerse.Api.Tests/NovelVerse.Api.Tests.csproj --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project NovelVerse.Infrastructure --startup-project NovelVerse.Api --configuration Release --no-build
+
+      - name: Enforce source dependency vulnerability gate
+        shell: pwsh
+        run: |
+          ./scripts/test-nuget-vulnerability-gate.ps1
+          ./scripts/test-nuget-vulnerabilities.ps1
+
+      - name: Prove migration artifact against disposable PostgreSQL
+        shell: pwsh
+        run: ./scripts/test-deployment-b-migrations.ps1
+
+      - name: Build Backend and migration images once
+        shell: bash
+        env:
+          COORDINATED_VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/migration-publish
+          docker buildx build --load --target runtime \
+            --provenance=false \
+            --platform linux/amd64 \
+            --tag "novelverse-api:${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${COORDINATED_VERSION}" \
+            --metadata-file dist/backend-build-metadata.json .
+          docker buildx build --load --target migration \
+            --provenance=false \
+            --platform linux/amd64 \
+            --tag "novelverse-migrations:${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${COORDINATED_VERSION}" \
+            --metadata-file dist/migration-build-metadata.json .
+          api_image_id="$(docker image inspect "novelverse-api:${GITHUB_SHA}" --format '{{.Id}}')"
+          api_manifest_digest="$(jq -r '."containerimage.digest"' dist/backend-build-metadata.json)"
+          api_config_digest="$(jq -r '."containerimage.config.digest"' dist/backend-build-metadata.json)"
+          test "$api_image_id" = "$api_manifest_digest" || test "$api_image_id" = "$api_config_digest"
+          migration_image_id="$(docker image inspect "novelverse-migrations:${GITHUB_SHA}" --format '{{.Id}}')"
+          migration_manifest_digest="$(jq -r '."containerimage.digest"' dist/migration-build-metadata.json)"
+          migration_config_digest="$(jq -r '."containerimage.config.digest"' dist/migration-build-metadata.json)"
+          test "$migration_image_id" = "$migration_manifest_digest" || \
+            test "$migration_image_id" = "$migration_config_digest"
+          docker save --output dist/novelverse-api.tar "novelverse-api:${GITHUB_SHA}"
+          docker save --output dist/novelverse-migrations.tar "novelverse-migrations:${GITHUB_SHA}"
+          dotnet publish NovelVerse.Migrations/NovelVerse.Migrations.csproj \
+            --configuration Release --no-restore --output dist/migration-publish /p:UseAppHost=false
+          tar -czf dist/novelverse-migrations.tar.gz -C dist/migration-publish .
+          rm -rf dist/migration-publish
+
+      - name: Smoke the packaged migration job image
+        shell: pwsh
+        run: ./scripts/smoke-deployment-b-migration-container.ps1 -ImageTag "novelverse-migrations:$env:GITHUB_SHA" -SkipBuild
+
+      - name: Scan exact Backend image archive
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.73.0
+          input: dist/novelverse-api.tar
+          format: sarif
+          output: dist/backend-image.sarif
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          limit-severities-for-sarif: true
+          ignore-unfixed: false
+          exit-code: "1"
+
+      - name: Generate Backend image SPDX SBOM
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.73.0
+          skip-setup-trivy: true
+          input: dist/novelverse-api.tar
+          format: spdx-json
+          output: dist/backend-image.spdx.json
+          scanners: vuln
+          exit-code: "0"
+
+      - name: Scan exact migration image archive
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.73.0
+          skip-setup-trivy: true
+          input: dist/novelverse-migrations.tar
+          format: sarif
+          output: dist/migration-image.sarif
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          limit-severities-for-sarif: true
+          ignore-unfixed: false
+          exit-code: "1"
+
+      - name: Generate migration image SPDX SBOM
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.73.0
+          skip-setup-trivy: true
+          input: dist/novelverse-migrations.tar
+          format: spdx-json
+          output: dist/migration-image.spdx.json
+          scanners: vuln
+          exit-code: "0"
+
+      - name: Generate Backend component manifest
+        shell: pwsh
+        env:
+          COORDINATED_VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          $metadata = Get-Content dist/backend-build-metadata.json -Raw | ConvertFrom-Json
+          $digest = $metadata.'containerimage.digest'
+          $migrationMetadata = Get-Content dist/migration-build-metadata.json -Raw | ConvertFrom-Json
+          $migrationDigest = $migrationMetadata.'containerimage.digest'
+          ./scripts/New-DeploymentComponentManifest.ps1 `
+            -Component backend -CoordinatedVersion $env:COORDINATED_VERSION `
+            -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA `
+            -ImageName novelverse-api -ImageTag $env:GITHUB_SHA -ImageDigest $digest `
+            -ImageArchive dist/novelverse-api.tar -Sbom dist/backend-image.spdx.json `
+            -ScanReport dist/backend-image.sarif -MigrationArtifact dist/novelverse-migrations.tar.gz `
+            -MigrationImageDigest $migrationDigest -MigrationImageArchive dist/novelverse-migrations.tar `
+            -MigrationSbom dist/migration-image.spdx.json -MigrationScanReport dist/migration-image.sarif `
+            -OutputPath dist/backend-component-manifest.json -WorkflowRunId $env:GITHUB_RUN_ID
+          ./scripts/test-deployment-manifests.ps1
+
+      - name: Attest retained Backend artifacts
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            dist/novelverse-api.tar
+            dist/novelverse-migrations.tar
+            dist/novelverse-migrations.tar.gz
+            dist/backend-component-manifest.json
+            dist/backend-image.spdx.json
+            dist/migration-image.spdx.json
+
+      - name: Retain exact artifacts and security evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit whitespace check
+        run: git show --check --oneline --no-renames HEAD
