@@ -4,10 +4,15 @@ using NovelVerse.Application.Features.Comment.DTO;
 using NovelVerse.Application.Features.Comment.Interfaces;
 using NovelVerse.Application.Features.Comment.Responses;
 using NovelVerse.Domain.Enums;
+using NovelVerse.Application.Features.Notifications;
+using NovelVerse.Infrastructure.Notifications;
 
 namespace NovelVerse.Infrastructure.Persistence;
 
-public sealed class CommunityPersistence(NovelVerseDbContext db) : ICommunityPersistence
+public sealed class CommunityPersistence(
+    NovelVerseDbContext db,
+    NotificationProducerSupport notifications,
+    INotificationTelemetry telemetry) : ICommunityPersistence
 {
     public async Task<CommunityPageData> ListRootsAsync(
         CommunityTargetIdentity target,
@@ -235,12 +240,40 @@ public sealed class CommunityPersistence(NovelVerseDbContext db) : ICommunityPer
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockActorAsync(command.ActorUserId, cancellationToken);
         var actor = await RequireActorAsync(command.ActorUserId, cancellationToken);
+        var recipientCandidate = await ResolveTargetCreatorCandidateAsync(
+            command.Target, cancellationToken);
+        await notifications.LockUsersAsync(
+            [command.ActorUserId, recipientCandidate], cancellationToken);
         var target = await LockTargetAsync(command.Target, cancellationToken);
         var threadId = await GetOrCreateThreadAsync(command.Target.Kind, target, command.Now, cancellationToken);
         var row = await UpsertCommentAsync(command with { Target = command.Target }, threadId, target, cancellationToken);
         var result = MapCreate(
             row, actor, target.TargetCreatorUserId, command.CommentId, command.RequestHash);
+        var producerOutcome = result.IsReplay ? "source_replay" :
+            command.ActorUserId == target.TargetCreatorUserId ? "self_suppressed" :
+            recipientCandidate != target.TargetCreatorUserId ? "recipient_changed" :
+            !await notifications.IsEligibleRecipientAsync(target.TargetCreatorUserId, cancellationToken)
+                ? "recipient_ineligible"
+                : "written";
+        if (producerOutcome == "written")
+        {
+            var context = await notifications.GetCommentContextAsync(
+                result.Comment.Id, cancellationToken)
+                ?? throw new InvalidOperationException("Committed Comment Notification context is unavailable.");
+            var write = await notifications.AddAsync(
+                new CreatorContentCommentNotificationEvent(
+                    command.Now,
+                    command.ActorUserId,
+                    ActorDisplaySnapshot(actor),
+                    target.TargetCreatorUserId,
+                    result.Comment.Id,
+                    new CommentNotificationPayload(context.TargetTitle, context.Route(result.Comment.Id))),
+                cancellationToken);
+            producerOutcome = write.Inserted ? "written" : "duplicate_intent";
+            await db.SaveChangesAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
+        telemetry.RecordProducer(NotificationEventType.CreatorContentCommentCreated, producerOutcome);
         return result;
     }
 
@@ -254,12 +287,41 @@ public sealed class CommunityPersistence(NovelVerseDbContext db) : ICommunityPer
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockActorAsync(command.ActorUserId, cancellationToken);
         var actor = await RequireActorAsync(command.ActorUserId, cancellationToken);
+        var recipientCandidate = await notifications.ResolveCommentAuthorCandidateAsync(
+            command.ParentCommentId.Value, requireRoot: true, cancellationToken);
+        await notifications.LockUsersAsync(
+            [command.ActorUserId, recipientCandidate], cancellationToken);
         var row = await UpsertReplyAsync(command, cancellationToken);
         if (row.Status == "NOT_FOUND")
             throw Missing();
         var result = MapCreate(
             row, actor, row.TargetCreatorUserId, command.CommentId, command.RequestHash);
+        var producerOutcome = result.IsReplay ? "source_replay" :
+            recipientCandidate is null ? "recipient_unavailable" :
+            recipientCandidate == command.ActorUserId ? "self_suppressed" :
+            !await notifications.IsEligibleRecipientAsync(recipientCandidate.Value, cancellationToken)
+                ? "recipient_ineligible"
+                : "written";
+        if (producerOutcome == "written" && recipientCandidate is { } recipientUserId)
+        {
+            var context = await notifications.GetCommentContextAsync(
+                command.ParentCommentId.Value, cancellationToken);
+            if (context?.AuthorUserId != recipientUserId || context.ParentCommentId is not null)
+                throw new InvalidOperationException("Committed Reply Notification context changed concurrently.");
+            var write = await notifications.AddAsync(
+                new ReplyCreatedNotificationEvent(
+                    command.Now,
+                    command.ActorUserId,
+                    ActorDisplaySnapshot(actor),
+                    recipientUserId,
+                    result.Comment.Id,
+                    new CommentNotificationPayload(context.TargetTitle, context.Route(result.Comment.Id))),
+                cancellationToken);
+            producerOutcome = write.Inserted ? "written" : "duplicate_intent";
+            await db.SaveChangesAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
+        telemetry.RecordProducer(NotificationEventType.CommentReplyCreated, producerOutcome);
         return result;
     }
 
@@ -535,6 +597,36 @@ public sealed class CommunityPersistence(NovelVerseDbContext db) : ICommunityPer
             throw new ForbiddenException("A complete user profile is required.");
         return actor;
     }
+
+    private async Task<Guid?> ResolveTargetCreatorCandidateAsync(
+        CommunityTargetIdentity target,
+        CancellationToken cancellationToken)
+    {
+        if (target.Kind == CommunityTargetKind.Story)
+        {
+            return await db.Stories.AsNoTracking()
+                .Where(story => story.Slug == target.StorySlug &&
+                                story.CreatorUserId == db.UserProfiles
+                                    .Where(profile => profile.CreatorSlug == target.CreatorSlug)
+                                    .Select(profile => profile.UserId)
+                                    .FirstOrDefault())
+                .Select(story => (Guid?)story.CreatorUserId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        return await db.Episodes.AsNoTracking()
+            .Where(episode => episode.Slug == target.EpisodeSlug &&
+                              episode.Story.Slug == target.StorySlug &&
+                              episode.Story.CreatorUserId == db.UserProfiles
+                                  .Where(profile => profile.CreatorSlug == target.CreatorSlug)
+                                  .Select(profile => profile.UserId)
+                                  .FirstOrDefault())
+            .Select(episode => (Guid?)episode.Story.CreatorUserId)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    private static string? ActorDisplaySnapshot(ActorRow actor) =>
+        actor.ProfileVisibility == "Visible" ? actor.DisplayName : null;
 
     private async Task<TargetLockRow> LockTargetAsync(
         CommunityTargetIdentity target,

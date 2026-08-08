@@ -1374,6 +1374,279 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                     b.ToTable("moderation_reports", (string)null);
                 });
 
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorDisplaySnapshot")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actor_display_snapshot");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("DeduplicationKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("deduplication_key");
+
+                    b.Property<string>("OutcomeCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome_code");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("read_at");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<Guid>("SourceEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_event_id");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetRouteSnapshot")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("target_route_snapshot");
+
+                    b.Property<string>("TargetTitleSnapshot")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("target_title_snapshot");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("target_type");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notifications_source_event_id");
+
+                    b.HasIndex("ActorUserId", "Id")
+                        .HasDatabaseName("ix_notifications_actor")
+                        .HasFilter("actor_user_id IS NOT NULL");
+
+                    b.HasIndex("RecipientUserId", "DeduplicationKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notifications_recipient_deduplication_key");
+
+                    b.HasIndex(new[] { "RecipientUserId", "CreatedAt", "Id" }, "IX_Notifications_AllFeed")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_notifications_recipient_created_id");
+
+                    b.ToTable("notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notifications_hash_length", "octet_length(deduplication_key) = 32");
+
+                            t.HasCheckConstraint("ck_notifications_outcome", "(type = 'MODERATION_REPORT_RESOLVED' AND target_type = 'MODERATION_REPORT' AND outcome_code IN ('DISMISSED','ACTION_TAKEN')) OR (type = 'MODERATION_VISIBILITY_CHANGED' AND outcome_code IN ('HIDDEN','RESTORED')) OR (type NOT IN ('MODERATION_REPORT_RESOLVED','MODERATION_VISIBILITY_CHANGED') AND outcome_code IS NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_route", "target_route_snapshot IS NULL OR (char_length(target_route_snapshot) <= 512 AND target_route_snapshot LIKE '/%' AND target_route_snapshot NOT LIKE '//%' AND target_route_snapshot !~ '[?\\\\[:cntrl:]]' AND (target_route_snapshot LIKE '/stories/%/%' OR target_route_snapshot LIKE '/read-novel/%/%/%' OR target_route_snapshot LIKE '/read-comic/%/%/%' OR target_route_snapshot LIKE '/watch-video/%/%/%'))");
+
+                            t.HasCheckConstraint("ck_notifications_snapshots", "(actor_display_snapshot IS NULL OR (char_length(actor_display_snapshot) <= 100 AND actor_display_snapshot IS NFC NORMALIZED AND actor_display_snapshot !~ '[[:cntrl:]]')) AND (target_title_snapshot IS NULL OR (char_length(target_title_snapshot) <= 200 AND target_title_snapshot IS NFC NORMALIZED AND target_title_snapshot !~ '[[:cntrl:]]'))");
+
+                            t.HasCheckConstraint("ck_notifications_target_type", "target_type IN ('COMMENT','STORY','EPISODE','CREATOR_PROFILE','USER_PROFILE','MODERATION_REPORT')");
+
+                            t.HasCheckConstraint("ck_notifications_timestamp_order", "read_at IS NULL OR read_at >= created_at");
+
+                            t.HasCheckConstraint("ck_notifications_type", "type IN ('COMMENT_REPLY_CREATED','COMMENT_LIKE_CREATED','CREATOR_CONTENT_COMMENT_CREATED','CREATOR_FOLLOW_CREATED','MODERATION_REPORT_RESOLVED','MODERATION_VISIBILITY_CHANGED')");
+                        });
+
+                    b.HasAnnotation("Npgsql:StorageParameter:fillfactor", 50);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.NotificationOutboxEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorDisplaySnapshot")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actor_display_snapshot");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("available_at");
+
+                    b.Property<DateTimeOffset?>("DeadLetteredAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("dead_lettered_at");
+
+                    b.Property<byte[]>("DeduplicationKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("deduplication_key");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("event_type");
+
+                    b.Property<DateTimeOffset?>("LastErrorAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("last_error_at");
+
+                    b.Property<string>("LastErrorCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("last_error_code");
+
+                    b.Property<Guid?>("LockedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("locked_by");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("locked_until");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("processed_at");
+
+                    b.Property<string>("ProcessingOutcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("processing_outcome");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<Guid>("SourceAggregateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_aggregate_id");
+
+                    b.Property<string>("SourceAggregateType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("source_aggregate_type");
+
+                    b.Property<int>("SourceAggregateVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_aggregate_version");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("target_type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeduplicationKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notification_outbox_deduplication_key");
+
+                    b.HasIndex("ActorUserId", "Id")
+                        .HasDatabaseName("ix_notification_outbox_actor")
+                        .HasFilter("actor_user_id IS NOT NULL");
+
+                    b.HasIndex("DeadLetteredAt", "Id")
+                        .IsDescending()
+                        .HasDatabaseName("ix_notification_outbox_dead_letter")
+                        .HasFilter("dead_lettered_at IS NOT NULL");
+
+                    b.HasIndex("LockedUntil", "Id")
+                        .HasDatabaseName("ix_notification_outbox_lease_expiry")
+                        .HasFilter("processed_at IS NULL AND dead_lettered_at IS NULL AND locked_until IS NOT NULL");
+
+                    b.HasIndex("RecipientUserId", "Id")
+                        .HasDatabaseName("ix_notification_outbox_recipient");
+
+                    b.HasIndex("AvailableAt", "OccurredAt", "Id")
+                        .HasDatabaseName("ix_notification_outbox_pending_available")
+                        .HasFilter("processed_at IS NULL AND dead_lettered_at IS NULL");
+
+                    b.HasIndex("SourceAggregateType", "SourceAggregateId", "SourceAggregateVersion")
+                        .HasDatabaseName("ix_notification_outbox_aggregate_order");
+
+                    b.ToTable("notification_outbox_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notification_outbox_actor_snapshot", "actor_display_snapshot IS NULL OR (char_length(actor_display_snapshot) <= 100 AND actor_display_snapshot IS NFC NORMALIZED AND actor_display_snapshot !~ '[[:cntrl:]]')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_error_code", "last_error_code IS NULL OR last_error_code IN ('TRANSIENT_DATABASE','INVALID_EVENT_TYPE','UNSUPPORTED_SCHEMA','INVALID_PAYLOAD','INTEGRITY_CONFLICT','LEASE_EXPIRED')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_error_pair", "(last_error_code IS NULL) = (last_error_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_notification_outbox_event_type", "event_type IN ('COMMENT_REPLY_CREATED','COMMENT_LIKE_CREATED','CREATOR_CONTENT_COMMENT_CREATED','CREATOR_FOLLOW_CREATED','MODERATION_REPORT_RESOLVED','MODERATION_VISIBILITY_CHANGED')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_hash_length", "octet_length(deduplication_key) = 32");
+
+                            t.HasCheckConstraint("ck_notification_outbox_lease_pair", "(locked_by IS NULL) = (locked_until IS NULL)");
+
+                            t.HasCheckConstraint("ck_notification_outbox_payload", "jsonb_typeof(payload) = 'object' AND octet_length(payload::text) <= 4096");
+
+                            t.HasCheckConstraint("ck_notification_outbox_schema_version", "schema_version = 1");
+
+                            t.HasCheckConstraint("ck_notification_outbox_source_type", "source_aggregate_type IN ('COMMENT','COMMENT_LIKE','CREATOR_FOLLOW','MODERATION_REPORT','MODERATION_OPERATION')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_state", "(processed_at IS NULL AND dead_lettered_at IS NULL AND processing_outcome IS NULL) OR (processed_at IS NOT NULL AND dead_lettered_at IS NULL AND processing_outcome IN ('MATERIALIZED','SUPPRESSED')) OR (processed_at IS NULL AND dead_lettered_at IS NOT NULL AND processing_outcome IS NULL)");
+
+                            t.HasCheckConstraint("ck_notification_outbox_target_type", "target_type IN ('COMMENT','STORY','EPISODE','CREATOR_PROFILE','USER_PROFILE','MODERATION_REPORT')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_terminal_unleased", "(processed_at IS NULL AND dead_lettered_at IS NULL) OR (locked_by IS NULL AND locked_until IS NULL)");
+
+                            t.HasCheckConstraint("ck_notification_outbox_timestamp_order", "available_at >= occurred_at AND (locked_until IS NULL OR locked_until >= occurred_at) AND (processed_at IS NULL OR processed_at >= occurred_at) AND (dead_lettered_at IS NULL OR dead_lettered_at >= occurred_at) AND (last_error_at IS NULL OR last_error_at >= occurred_at)");
+
+                            t.HasCheckConstraint("ck_notification_outbox_versions_attempts", "source_aggregate_version > 0 AND attempt_count >= 0 AND attempt_count <= 8");
+                        });
+                });
+
             modelBuilder.Entity("NovelVerse.Domain.Entities.ReadingProgress", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2271,6 +2544,34 @@ namespace NovelVerse.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ReporterUserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.Notification", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NovelVerse.Domain.Entities.NotificationOutboxEvent", b =>
+                {
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NovelVerse.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NovelVerse.Domain.Entities.ReadingProgress", b =>

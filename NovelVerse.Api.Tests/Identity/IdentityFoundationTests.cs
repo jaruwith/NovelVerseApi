@@ -153,6 +153,9 @@ public sealed class IdentityFoundationTests(PostgreSqlIdentityFixture fixture) :
         {
             builder.UseEnvironment("Production");
             builder.UseSetting("Jwt:SigningKey", "production-test-only-signing-key-with-at-least-32-characters");
+            builder.UseSetting("Notifications:Cursor:CurrentKeyId", "production-test");
+            builder.UseSetting("Notifications:Cursor:CurrentKeyBase64", "cHJvZHVjdGlvbi10ZXN0LWN1cnNvci1rZXktd2l0aC0zMi1ieXRlcw==");
+            builder.UseSetting("Notifications:Worker:Enabled", "false");
             builder.ConfigureLogging(logging => logging.ClearProviders());
         });
         using var response = await factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false })

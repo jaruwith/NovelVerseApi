@@ -79,8 +79,8 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                 var pending = (await migrationDb.Database.GetPendingMigrationsAsync()).ToArray();
                 migrationTimer.Stop();
 
-                Assert.Equal(16, applied.Length);
-                Assert.Equal("20260803123612_EnforceCommunityReportEvidenceIntegrity", applied[^1]);
+                Assert.Equal(18, applied.Length);
+                Assert.Equal("20260804090851_NotificationsA1MarkAllPerformance", applied[^1]);
                 Assert.Equal(1, applied.Count(x => x == "20260801155124_AddReaderNavigationAdjacencyIndex"));
                 Assert.Empty(pending);
                 var downgrade = await Assert.ThrowsAsync<PostgresException>(() => migrationDb
@@ -88,6 +88,8 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
                     .MigrateAsync("20260803062224_AddCommunityModerationPrivacyClosure"));
                 Assert.Equal(PostgresErrorCodes.RaiseException, downgrade.SqlState);
                 Assert.Equal(16, (await migrationDb.Database.GetAppliedMigrationsAsync()).Count());
+                await migrationDb.Database.MigrateAsync();
+                Assert.Equal(18, (await migrationDb.Database.GetAppliedMigrationsAsync()).Count());
                 output.WriteLine($"Migrations: {applied.Length}; final: {applied[^1]}; duration: {migrationTimer.Elapsed}");
             }
 
@@ -776,14 +778,23 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
         {
             var privacy = scope.ServiceProvider.GetRequiredService<ISocialPrivacyService>();
             Assert.IsType<SocialPrivacyService>(privacy);
-            Assert.Equal(
-                new SocialPrivacyResult(1, 1, 0),
-                await privacy.UnlinkUserAsync(deletingUser.UserId));
+            var deletingUserResult = await privacy.UnlinkUserAsync(deletingUser.UserId);
+            Assert.Equal(1, deletingUserResult.StoryLikes);
+            Assert.Equal(1, deletingUserResult.OutgoingFollows);
+            Assert.Equal(0, deletingUserResult.IncomingFollows);
+            Assert.InRange(deletingUserResult.NotificationActorsScrubbed, 0, 1);
+            Assert.Equal(1, deletingUserResult.NotificationOutboxActorsScrubbed);
             Assert.Equal(
                 new SocialPrivacyResult(0, 0, 0),
                 await privacy.UnlinkUserAsync(deletingUser.UserId));
 
             var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
+            Assert.False(await db.Notifications.AnyAsync(item =>
+                item.ActorUserId == deletingUser.UserId ||
+                item.RecipientUserId == deletingUser.UserId));
+            Assert.False(await db.NotificationOutboxEvents.AnyAsync(item =>
+                item.ActorUserId == deletingUser.UserId ||
+                item.RecipientUserId == deletingUser.UserId));
             Assert.Equal(1, await db.StoryLikes.CountAsync(x =>
                 x.UserId == preservedUser.UserId &&
                 x.StoryId == story.StoryId));
@@ -810,7 +821,17 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            Assert.Equal(new SocialPrivacyResult(0, 0, 1, ReportsUnlinked: 1), result);
+            Assert.Equal(0, result.StoryLikes);
+            Assert.Equal(0, result.OutgoingFollows);
+            Assert.Equal(1, result.IncomingFollows);
+            Assert.Equal(1, result.ReportsUnlinked);
+            Assert.True(result.NotificationOutboxDeleted > 0);
+            Assert.False(await db.Notifications.AnyAsync(item =>
+                item.ActorUserId == deletingCreator.UserId ||
+                item.RecipientUserId == deletingCreator.UserId));
+            Assert.False(await db.NotificationOutboxEvents.AnyAsync(item =>
+                item.ActorUserId == deletingCreator.UserId ||
+                item.RecipientUserId == deletingCreator.UserId));
             Assert.Equal(1, await db.ModerationReports.CountAsync(report =>
                 report.ReporterUserId == null && report.CommentEvidence != null));
             Assert.False(await db.UserProfiles.AnyAsync(x =>
@@ -1168,7 +1189,7 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
             "SELECT count(*) FROM comment_likes WHERE comment_id = @commentId",
             new NpgsqlParameter("commentId", rootId)));
 
-        Assert.Equal(16L, await Scalar<long>(connectionString,
+        Assert.Equal(18L, await Scalar<long>(connectionString,
             "SELECT count(*) FROM \"__EFMigrationsHistory\""));
         Assert.Equal(1L, await Scalar<long>(connectionString,
             "SELECT count(*) FROM community_threads WHERE story_id = @storyId",

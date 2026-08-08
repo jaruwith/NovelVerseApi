@@ -37,4 +37,13 @@ public interface IModerationRepository
     Task<UserProfile?> FindProfileAsync(Guid userId, CancellationToken ct);
     Task<NovelVerse.Domain.Entities.Comment?> FindCommentAsync(Guid id, CancellationToken ct);
     Task<ModerationAudit?> FindAuditByOperationAsync(Guid operationId, CancellationToken ct);
+    Task<Guid?> FindReportRecipientCandidateAsync(Guid reportId, CancellationToken ct);
+    Task<Guid?> FindTargetOwnerCandidateAsync(
+        ModerationTargetType targetType,
+        Guid targetId,
+        CancellationToken ct);
+    Task LockNotificationUsersAsync(
+        IEnumerable<Guid?> userIds,
+        CancellationToken ct);
+    Task<bool> IsNotificationRecipientEligibleAsync(Guid userId, CancellationToken ct);
 }

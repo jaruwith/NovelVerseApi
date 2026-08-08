@@ -3,11 +3,17 @@ using NovelVerse.Application.Features.Social;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
 using NovelVerse.Application.Common.Exceptions;
+using NovelVerse.Application.Features.Notifications;
+using NovelVerse.Infrastructure.Notifications;
 using NovelVerse.Infrastructure.Persistence;
 
 namespace NovelVerse.Infrastructure.Persistence;
 
-public sealed class SocialEngagementService(NovelVerseDbContext db, TimeProvider clock) : ISocialEngagementService
+public sealed class SocialEngagementService(
+    NovelVerseDbContext db,
+    TimeProvider clock,
+    NotificationProducerSupport notifications,
+    INotificationTelemetry telemetry) : ISocialEngagementService
 {
     private static IQueryable<Story> PublicStories(NovelVerseDbContext db) => db.Stories.Where(s => s.Status == StoryStatus.Published && s.Visibility == StoryVisibility.Public && s.DeletedAt == null && s.ModerationVisibility == ModerationVisibility.Visible && s.Episodes.Any(e => e.Status == EpisodeStatus.Published && e.Visibility == EpisodeVisibility.Public && e.DeletedAt == null && e.ModerationVisibility == ModerationVisibility.Visible));
     public async Task<SocialStateResponse> LikeAsync(Guid userId, Guid storyId, CancellationToken ct)
@@ -36,12 +42,43 @@ public sealed class SocialEngagementService(NovelVerseDbContext db, TimeProvider
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync($"social-actor:{userId}", ct);
         await EnsureActiveActorAsync(userId, ct);
+        var recipientCandidate = await db.UserProfiles.AsNoTracking()
+            .Where(profile => profile.Id == creatorProfileId)
+            .Select(profile => (Guid?)profile.UserId)
+            .SingleOrDefaultAsync(ct);
+        await notifications.LockUsersAsync([userId, recipientCandidate], ct);
         await LockAsync($"social-profile:{creatorProfileId}", ct);
         var profile = await db.UserProfiles.SingleOrDefaultAsync(x => x.Id == creatorProfileId && x.CreatorSlug != null && x.ModerationVisibility == ModerationVisibility.Visible, ct) ?? throw new NotFoundException("Creator was not found.");
         if (profile.UserId == userId) throw new ValidationException("You cannot follow yourself.");
+        if (profile.UserId != recipientCandidate)
+            throw new ConflictException("The Creator owner changed concurrently.");
         var row = await db.CreatorFollows.SingleOrDefaultAsync(x => x.FollowerUserId == userId && x.CreatorProfileId == creatorProfileId, ct);
-        if (row is null) { db.CreatorFollows.Add(new CreatorFollow(Guid.NewGuid(), userId, creatorProfileId, clock.GetUtcNow())); await db.SaveChangesAsync(ct); }
-        await tx.CommitAsync(ct); return new(creatorProfileId, true, clock.GetUtcNow());
+        var producerOutcome = "source_replay";
+        if (row is null)
+        {
+            var now = clock.GetUtcNow();
+            row = new CreatorFollow(Guid.NewGuid(), userId, creatorProfileId, now);
+            db.CreatorFollows.Add(row);
+            if (await notifications.IsEligibleRecipientAsync(profile.UserId, ct))
+            {
+                var actorSnapshot = await notifications.GetActorSnapshotAsync(userId, ct);
+                var write = await notifications.AddAsync(
+                    new CreatorFollowNotificationEvent(
+                        now,
+                        userId,
+                        actorSnapshot.DisplayName,
+                        profile.UserId,
+                        row.Id,
+                        creatorProfileId),
+                    ct);
+                producerOutcome = write.Inserted ? "written" : "duplicate_intent";
+            }
+            else producerOutcome = "recipient_ineligible";
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        telemetry.RecordProducer(NotificationEventType.CreatorFollowCreated, producerOutcome);
+        return new(creatorProfileId, true, clock.GetUtcNow());
     }
     public async Task<SocialStateResponse> UnfollowAsync(Guid userId, Guid creatorProfileId, CancellationToken ct)
     {

@@ -36,6 +36,8 @@ public sealed class NovelVerseDbContext(DbContextOptions<NovelVerseDbContext> op
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<CommentLike> CommentLikes => Set<CommentLike>();
     public DbSet<CommentReportEvidence> CommentReportEvidence => Set<CommentReportEvidence>();
+    public DbSet<NotificationOutboxEvent> NotificationOutboxEvents => Set<NotificationOutboxEvent>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NovelVerseDbContext).Assembly);

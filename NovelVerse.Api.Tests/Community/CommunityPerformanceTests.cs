@@ -312,7 +312,11 @@ public sealed class CommunityPerformanceTests(
         var replyIndexBytes = await RelationBytes(
             db.Database.GetConnectionString()!, "ix_comments_parent_thread_created_id");
 
+        _ = await service.CreateRootAsync(author.Id, target,
+            new CreateCommentRequest("unmeasured write warm-up"),
+            $"scale-write-warmup-{Guid.NewGuid():N}", default);
         var writeTimings = new List<double>();
+        counter.Reset();
         for (var iteration = 0; iteration < 10; iteration++)
         {
             var timer = Stopwatch.StartNew();
@@ -323,6 +327,7 @@ public sealed class CommunityPerformanceTests(
         }
         writeTimings.Sort();
         var writeP95 = writeTimings[(int)Math.Ceiling(writeTimings.Count * 0.95) - 1];
+        output.WriteLine($"Warm write samples: {string.Join(", ", writeTimings.Select(value => value.ToString("F2")))} ms.");
         Assert.True(writeP95 <= 150, $"Warm write p95 was {writeP95:F2} ms.");
 
         var replyWrite = await MeasureAsync(10, async () => await service.CreateReplyAsync(

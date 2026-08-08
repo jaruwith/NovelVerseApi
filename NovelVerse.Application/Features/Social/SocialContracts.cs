@@ -8,7 +8,11 @@ public sealed record SocialPrivacyResult(
     int OutgoingCommentLikes = 0,
     int IncomingCommentLikes = 0,
     int CommentsUnlinked = 0,
-    int ReportsUnlinked = 0);
+    int ReportsUnlinked = 0,
+    int NotificationsDeleted = 0,
+    int NotificationOutboxDeleted = 0,
+    int NotificationActorsScrubbed = 0,
+    int NotificationOutboxActorsScrubbed = 0);
 
 public interface ISocialEngagementService
 {

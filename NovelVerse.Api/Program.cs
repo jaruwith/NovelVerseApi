@@ -42,7 +42,9 @@ app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
 
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.Value?.Contains("/comments", StringComparison.Ordinal) == true)
+    if (context.Request.Path.StartsWithSegments("/api/v1/notifications", StringComparison.Ordinal))
+        context.Response.Headers.CacheControl = "private, no-store";
+    else if (context.Request.Path.Value?.Contains("/comments", StringComparison.Ordinal) == true)
         context.Response.Headers.CacheControl = "no-store";
     await next(context);
 });

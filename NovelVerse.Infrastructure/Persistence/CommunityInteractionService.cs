@@ -4,10 +4,16 @@ using NovelVerse.Application.Features.Comment.Interfaces;
 using NovelVerse.Application.Features.Comment.Responses;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
+using NovelVerse.Application.Features.Notifications;
+using NovelVerse.Infrastructure.Notifications;
 
 namespace NovelVerse.Infrastructure.Persistence;
 
-public sealed class CommunityInteractionService(NovelVerseDbContext db, TimeProvider clock)
+public sealed class CommunityInteractionService(
+    NovelVerseDbContext db,
+    TimeProvider clock,
+    NotificationProducerSupport notifications,
+    INotificationTelemetry telemetry)
     : ICommunityInteractionService
 {
     public Task<CommentLikeResponse> LikeAsync(
@@ -32,6 +38,10 @@ public sealed class CommunityInteractionService(NovelVerseDbContext db, TimeProv
         if (!await db.UserProfiles.AnyAsync(profile => profile.UserId == actorUserId, cancellationToken))
             throw new ForbiddenException("A complete user profile is required.");
 
+        var recipientCandidate = await notifications.ResolveCommentAuthorCandidateAsync(
+            commentId, requireRoot: false, cancellationToken);
+        await notifications.LockUsersAsync(
+            [actorUserId, recipientCandidate], cancellationToken);
         await LockLikeInteractionAsync(actorUserId, commentId, cancellationToken);
         var target = await db.Comments.FromSqlInterpolated($"""
             SELECT comment.*
@@ -55,13 +65,43 @@ public sealed class CommunityInteractionService(NovelVerseDbContext db, TimeProv
             ?? throw new NotFoundException("Community content was not found.");
         if (target.AuthorUserId == actorUserId)
             throw new ValidationException("A Comment author cannot Like their own Comment.");
+        if (target.AuthorUserId != recipientCandidate)
+            throw new ConflictException("The Comment owner changed concurrently.");
 
         var relationship = await db.CommentLikes.SingleOrDefaultAsync(
             item => item.UserId == actorUserId && item.CommentId == commentId, cancellationToken);
+        string? producerOutcome = null;
         if (liked && relationship is null)
         {
-            db.CommentLikes.Add(new CommentLike(Guid.NewGuid(), actorUserId, commentId, clock.GetUtcNow()));
+            var now = clock.GetUtcNow();
+            relationship = new CommentLike(Guid.NewGuid(), actorUserId, commentId, now);
+            db.CommentLikes.Add(relationship);
+            if (recipientCandidate is { } recipientUserId &&
+                await notifications.IsEligibleRecipientAsync(recipientUserId, cancellationToken))
+            {
+                var actorSnapshot = await notifications.GetActorSnapshotAsync(
+                    actorUserId, cancellationToken);
+                var context = await notifications.GetCommentContextAsync(
+                    commentId, cancellationToken)
+                    ?? throw new InvalidOperationException("Committed Like Notification context is unavailable.");
+                var write = await notifications.AddAsync(
+                    new CommentLikeNotificationEvent(
+                        now,
+                        actorUserId,
+                        actorSnapshot.DisplayName,
+                        recipientUserId,
+                        relationship.Id,
+                        commentId,
+                        new CommentNotificationPayload(context.TargetTitle, context.Route(commentId))),
+                    cancellationToken);
+                producerOutcome = write.Inserted ? "written" : "duplicate_intent";
+            }
+            else producerOutcome = "recipient_ineligible";
             await db.SaveChangesAsync(cancellationToken);
+        }
+        else if (liked)
+        {
+            producerOutcome = "source_replay";
         }
         else if (!liked && relationship is not null)
         {
@@ -71,6 +111,8 @@ public sealed class CommunityInteractionService(NovelVerseDbContext db, TimeProv
 
         var count = await db.CommentLikes.CountAsync(item => item.CommentId == commentId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (producerOutcome is not null)
+            telemetry.RecordProducer(NotificationEventType.CommentLikeCreated, producerOutcome);
         return new CommentLikeResponse(commentId, count, liked, true);
     }
 
