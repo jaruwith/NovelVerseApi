@@ -1267,7 +1267,7 @@ public sealed class SocialCleanDatabaseReleaseTests(ITestOutputHelper output)
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
+            FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh",
             WorkingDirectory = repositoryRoot,
             UseShellExecute = false,
             CreateNoWindow = true,
