@@ -109,10 +109,15 @@ jobs:
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.version=${COORDINATED_VERSION}" \
             --metadata-file dist/migration-build-metadata.json .
-          test "$(docker image inspect "novelverse-api:${GITHUB_SHA}" --format '{{.Id}}')" = \
-            "$(jq -r '."containerimage.digest"' dist/backend-build-metadata.json)"
-          test "$(docker image inspect "novelverse-migrations:${GITHUB_SHA}" --format '{{.Id}}')" = \
-            "$(jq -r '."containerimage.digest"' dist/migration-build-metadata.json)"
+          api_image_id="$(docker image inspect "novelverse-api:${GITHUB_SHA}" --format '{{.Id}}')"
+          api_manifest_digest="$(jq -r '."containerimage.digest"' dist/backend-build-metadata.json)"
+          api_config_digest="$(jq -r '."containerimage.config.digest"' dist/backend-build-metadata.json)"
+          test "$api_image_id" = "$api_manifest_digest" || test "$api_image_id" = "$api_config_digest"
+          migration_image_id="$(docker image inspect "novelverse-migrations:${GITHUB_SHA}" --format '{{.Id}}')"
+          migration_manifest_digest="$(jq -r '."containerimage.digest"' dist/migration-build-metadata.json)"
+          migration_config_digest="$(jq -r '."containerimage.config.digest"' dist/migration-build-metadata.json)"
+          test "$migration_image_id" = "$migration_manifest_digest" || \
+            test "$migration_image_id" = "$migration_config_digest"
           docker save --output dist/novelverse-api.tar "novelverse-api:${GITHUB_SHA}"
           docker save --output dist/novelverse-migrations.tar "novelverse-migrations:${GITHUB_SHA}"
           dotnet publish NovelVerse.Migrations/NovelVerse.Migrations.csproj \
