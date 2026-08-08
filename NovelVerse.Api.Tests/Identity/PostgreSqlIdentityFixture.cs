@@ -35,6 +35,7 @@ public sealed class PostgreSqlIdentityFixture : IAsyncLifetime
                 builder.UseSetting("MediaStorage:MaxFileSizeBytes", "1024");
                 builder.UseSetting("MediaStorage:MaxWidth", "100");
                 builder.UseSetting("MediaStorage:MaxHeight", "100");
+                builder.UseSetting("Notifications:Worker:Enabled", "false");
                 builder.ConfigureLogging(logging => logging.ClearProviders());
                 builder.ConfigureServices(services =>
                 {

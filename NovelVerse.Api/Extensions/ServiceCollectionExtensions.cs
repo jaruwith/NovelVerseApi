@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.Timeouts;
+using NovelVerse.Api.RateLimiting;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -97,7 +98,41 @@ public static class ServiceCollectionExtensions
                             new JsonSerializerOptions(JsonSerializerDefaults.Web)));
                 }
             });
+            options.AddPolicy("notifications", new RequestTimeoutPolicy
+            {
+                Timeout = TimeSpan.FromSeconds(2),
+                TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+                WriteTimeoutResponse = context =>
+                {
+                    context.Response.ContentType = "application/problem+json";
+                    context.Response.Headers.CacheControl = "private, no-store";
+                    var problem = new ProblemDetails
+                    {
+                        Status = StatusCodes.Status504GatewayTimeout,
+                        Title = "Request timed out",
+                        Detail = "The Notifications request exceeded its execution time budget.",
+                        Instance = context.Request.Path,
+                        Extensions =
+                        {
+                            ["errorCode"] = "request_timeout",
+                            ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+                        }
+                    };
+                    return context.Response.WriteAsync(
+                        JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                }
+            });
         });
+        services.AddOptions<NotificationRateLimitOptions>()
+            .Bind(configuration.GetSection("RateLimits"))
+            .Validate(options =>
+                options.FeedPermitLimit > 0 && options.UnreadPermitLimit > 0 &&
+                options.MarkOnePermitLimit > 0 && options.MarkAllPermitLimit > 0 &&
+                options.WindowSeconds > 0 && options.MaxPartitions is >= 16 and <= 100_000 &&
+                options.IdleEvictionSeconds >= options.WindowSeconds,
+                "Notifications rate-limit configuration is invalid.")
+            .ValidateOnStart();
+        services.AddSingleton<NotificationsRateLimiter>();
         var cors = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         if (cors.AllowedOrigins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))

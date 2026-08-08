@@ -8,10 +8,14 @@ using NovelVerse.Domain.Enums;
 using NovelVerse.Domain.Exceptions;
 using System.Security.Cryptography;
 using System.Text;
+using NovelVerse.Application.Features.Notifications;
 
 namespace NovelVerse.Application.Features.Moderation.Services;
 
-public sealed class ModerationReportService(IModerationRepository repository) : IModerationReportService
+public sealed class ModerationReportService(
+    IModerationRepository repository,
+    INotificationOutboxWriter notificationWriter,
+    INotificationTelemetry telemetry) : IModerationReportService
 {
     public Task<ModerationReportResponse> SubmitAsync(Guid reporterId, CreateModerationReportRequest request, CancellationToken ct) =>
         repository.ExecuteAsync(async token =>
@@ -73,32 +77,75 @@ public sealed class ModerationReportService(IModerationRepository repository) : 
     public async Task<ModerationReportDetailResponse> GetAsync(Guid reportId, CancellationToken ct) =>
         await repository.GetDetailAsync(reportId, ct) ?? throw new NotFoundException("The moderation report was not found.");
 
-    public Task<ModerationReportDetailResponse> WorkflowAsync(Guid moderatorId, Guid reportId, ModerationWorkflowRequest request, CancellationToken ct) =>
-        repository.ExecuteAsync(async token =>
+    public async Task<ModerationReportDetailResponse> WorkflowAsync(
+        Guid moderatorId,
+        Guid reportId,
+        ModerationWorkflowRequest request,
+        CancellationToken ct)
+    {
+        string? producerOutcome = null;
+        try
         {
-            var report = await repository.FindReportAsync(reportId, token) ?? throw new NotFoundException("The moderation report was not found.");
-            var previous = report.Status;
-            var now = DateTimeOffset.UtcNow;
-            ModerationAuditAction action;
-            try
+            var result = await repository.ExecuteAsync(async token =>
             {
-                if (request.Status == ModerationReportStatus.UnderReview)
+                await repository.RequireActiveActorAsync(moderatorId, token);
+                Guid? recipientCandidate = null;
+                if (request.Status is ModerationReportStatus.Dismissed or ModerationReportStatus.ActionTaken)
                 {
-                    report.StartReview(moderatorId, now); action = ModerationAuditAction.ReportReviewStarted;
+                    recipientCandidate = await repository.FindReportRecipientCandidateAsync(reportId, token);
+                    await repository.LockNotificationUsersAsync([recipientCandidate], token);
                 }
-                else
+                var report = await repository.FindReportAsync(reportId, token) ?? throw new NotFoundException("The moderation report was not found.");
+                var previous = report.Status;
+                var now = DateTimeOffset.UtcNow;
+                ModerationAuditAction action;
+                try
                 {
-                    report.Resolve(moderatorId, request.Status, request.Note, now);
-                    action = request.Status == ModerationReportStatus.Dismissed
-                        ? ModerationAuditAction.ReportDismissed : ModerationAuditAction.ReportActionTaken;
+                    if (request.Status == ModerationReportStatus.UnderReview)
+                    {
+                        report.StartReview(moderatorId, now); action = ModerationAuditAction.ReportReviewStarted;
+                    }
+                    else
+                    {
+                        report.Resolve(moderatorId, request.Status, request.Note, now);
+                        action = request.Status == ModerationReportStatus.Dismissed
+                            ? ModerationAuditAction.ReportDismissed : ModerationAuditAction.ReportActionTaken;
+                    }
                 }
-            }
-            catch (ModerationStateConflictException exception) { throw new ConflictException(exception.Message); }
-            repository.Add(new ModerationAudit(Guid.NewGuid(), moderatorId, action, report.TargetType,
-                report.TargetId, report.Id, report.Reason, request.Note, previous.ToString(),
-                report.Status.ToString(), now, Guid.NewGuid()));
-            return Map(report);
-        }, ct);
+                catch (ModerationStateConflictException exception) { throw new ConflictException(exception.Message); }
+                if (request.Status is ModerationReportStatus.Dismissed or ModerationReportStatus.ActionTaken)
+                {
+                    if (report.ReporterUserId is { } recipientUserId &&
+                        recipientCandidate == recipientUserId &&
+                        await repository.IsNotificationRecipientEligibleAsync(recipientUserId, token))
+                    {
+                        var outcome = request.Status == ModerationReportStatus.Dismissed
+                            ? NotificationOutcomeCode.Dismissed
+                            : NotificationOutcomeCode.ActionTaken;
+                        var write = await notificationWriter.AddAsync(
+                            new ModerationReportResolvedNotificationEvent(
+                                now, recipientUserId, report.Id, report.Version, outcome).ToIntent(),
+                            token);
+                        producerOutcome = write.Inserted ? "written" : "duplicate_intent";
+                    }
+                    else producerOutcome = "recipient_ineligible";
+                }
+                repository.Add(new ModerationAudit(Guid.NewGuid(), moderatorId, action, report.TargetType,
+                    report.TargetId, report.Id, report.Reason, request.Note, previous.ToString(),
+                    report.Status.ToString(), now, Guid.NewGuid()));
+                return Map(report);
+            }, ct);
+            if (producerOutcome is not null)
+                telemetry.RecordProducer(NotificationEventType.ModerationReportResolved, producerOutcome);
+            return result;
+        }
+        catch
+        {
+            if (request.Status is ModerationReportStatus.Dismissed or ModerationReportStatus.ActionTaken)
+                telemetry.RecordProducer(NotificationEventType.ModerationReportResolved, "source_rollback");
+            throw;
+        }
+    }
 
     private static ModerationReportDetailResponse Map(ModerationReport x) => new(x.Id, x.ReporterUserId,
         x.TargetType, x.TargetId, x.Reason, x.Comment, x.Status, x.AssignedModeratorUserId,

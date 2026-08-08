@@ -41,7 +41,7 @@ public sealed class CommunityIntegrationTests(PostgreSqlIdentityFixture fixture)
             new CreateCommentRequest(" สวัสดี\r\n🙂 ", true),
             "story-root-1",
             default);
-        Assert.InRange(counter.TotalCommands, 1, 5);
+        Assert.InRange(counter.TotalCommands, 1, 12);
         Assert.False(root.IsReplay);
         Assert.Equal("สวัสดี\n🙂", root.Comment.Body);
         Assert.True(root.Comment.IsOwnedByViewer);
@@ -79,7 +79,7 @@ public sealed class CommunityIntegrationTests(PostgreSqlIdentityFixture fixture)
             new CreateCommentRequest("reply"),
             "story-reply-1",
             default);
-        Assert.InRange(counter.TotalCommands, 1, 4);
+        Assert.InRange(counter.TotalCommands, 1, 12);
         Assert.Equal(root.Comment.Id, reply.Comment.ParentCommentId);
 
         await Assert.ThrowsAsync<NotFoundException>(() => service.CreateReplyAsync(
@@ -682,8 +682,6 @@ public sealed class CommunityIntegrationTests(PostgreSqlIdentityFixture fixture)
         Assert.DoesNotContain("idempotencyKeyHash", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(paths.EnumerateObject(), property =>
             property.Name.Contains("/reviews", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(paths.EnumerateObject(), property =>
-            property.Name.Contains("/notifications", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

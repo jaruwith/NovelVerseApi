@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using NovelVerse.Application.Features.Social;
+using NovelVerse.Application.Features.Notifications;
 using NovelVerse.Domain.Enums;
 
 namespace NovelVerse.Infrastructure.Persistence;
 
-public sealed class SocialPrivacyService(NovelVerseDbContext db) : ISocialPrivacyService
+public sealed class SocialPrivacyService(
+    NovelVerseDbContext db,
+    TimeProvider clock,
+    INotificationTelemetry notificationTelemetry) : ISocialPrivacyService
 {
     public async Task<SocialPrivacyResult> UnlinkUserAsync(
         Guid userId,
@@ -25,6 +29,14 @@ public sealed class SocialPrivacyService(NovelVerseDbContext db) : ISocialPrivac
     {
         await LockAsync($"social-actor:{userId}", ct);
         await LockAsync($"community-actor:{userId:D}", ct);
+        await LockAsync($"notifications-user:{userId:D}", ct);
+
+        var now = clock.GetUtcNow().ToUniversalTime();
+        await db.Users.Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(user => user.Status, UserStatus.Deleted)
+                .SetProperty(user => user.DeletedAt, user => user.DeletedAt ?? now)
+                .SetProperty(user => user.UpdatedAt, now), ct);
 
         var ownedProfileIds = await db.UserProfiles
             .Where(profile => profile.UserId == userId)
@@ -61,7 +73,6 @@ public sealed class SocialPrivacyService(NovelVerseDbContext db) : ISocialPrivac
             .Where(like => db.Comments.Any(comment =>
                 comment.Id == like.CommentId && comment.AuthorUserId == userId))
             .ExecuteDeleteAsync(ct);
-        var now = DateTimeOffset.UtcNow;
         var commentsUnlinked = await db.Comments
             .Where(comment => comment.AuthorUserId == userId)
             .ExecuteUpdateAsync(update => update
@@ -79,8 +90,34 @@ public sealed class SocialPrivacyService(NovelVerseDbContext db) : ISocialPrivac
                 .SetProperty(report => report.UpdatedAt, now)
                 .SetProperty(report => report.Version, report => report.Version + 1), ct);
 
+        var notificationActorsScrubbed = await db.Notifications
+            .Where(notification => notification.ActorUserId == userId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(notification => notification.ActorUserId, (Guid?)null)
+                .SetProperty(notification => notification.ActorDisplaySnapshot, (string?)null)
+                .SetProperty(notification => notification.TargetRouteSnapshot,
+                    notification => notification.TargetType == NotificationTargetType.CreatorProfile ||
+                                    notification.TargetType == NotificationTargetType.UserProfile
+                        ? null
+                        : notification.TargetRouteSnapshot), ct);
+        var notificationOutboxActorsScrubbed = await db.NotificationOutboxEvents
+            .Where(item => item.ActorUserId == userId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(item => item.ActorUserId, (Guid?)null)
+                .SetProperty(item => item.ActorDisplaySnapshot, (string?)null), ct);
+        var notificationsDeleted = await db.Notifications
+            .Where(notification => notification.RecipientUserId == userId)
+            .ExecuteDeleteAsync(ct);
+        var notificationOutboxDeleted = await db.NotificationOutboxEvents
+            .Where(item => item.RecipientUserId == userId)
+            .ExecuteDeleteAsync(ct);
+
+        notificationTelemetry.RecordPrivacy(notificationsDeleted, notificationOutboxDeleted);
+
         return new SocialPrivacyResult(storyLikes, outgoingFollows, incomingFollows,
-            outgoingCommentLikes, incomingCommentLikes, commentsUnlinked, reportsUnlinked);
+            outgoingCommentLikes, incomingCommentLikes, commentsUnlinked, reportsUnlinked,
+            notificationsDeleted, notificationOutboxDeleted,
+            notificationActorsScrubbed, notificationOutboxActorsScrubbed);
     }
 
     private Task LockAsync(string key, CancellationToken ct) =>

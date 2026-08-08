@@ -162,7 +162,10 @@ public sealed class SocialIntegrationTests(PostgreSqlIdentityFixture fixture) : 
         var db = scope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
 
         Assert.Equal(
-            new SocialPrivacyResult(2, 2, 0),
+            new SocialPrivacyResult(
+                StoryLikes: 2,
+                OutgoingFollows: 2,
+                NotificationOutboxActorsScrubbed: 2),
             await privacy.UnlinkUserAsync(deletingUser.Id));
         Assert.Equal(
             new SocialPrivacyResult(0, 0, 0),
@@ -206,7 +209,11 @@ public sealed class SocialIntegrationTests(PostgreSqlIdentityFixture fixture) : 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        Assert.Equal(new SocialPrivacyResult(0, 1, 1), result);
+        Assert.Equal(new SocialPrivacyResult(
+            OutgoingFollows: 1,
+            IncomingFollows: 1,
+            NotificationOutboxDeleted: 1,
+            NotificationOutboxActorsScrubbed: 1), result);
         Assert.False(await db.UserProfiles.AnyAsync(x => x.Id == deletingProfile.Id));
         Assert.Equal(0, await db.CreatorFollows.CountAsync(x =>
             x.CreatorProfileId == deletingProfile.Id ||
@@ -228,7 +235,10 @@ public sealed class SocialIntegrationTests(PostgreSqlIdentityFixture fixture) : 
         var deletionDb = deletionScope.ServiceProvider.GetRequiredService<NovelVerseDbContext>();
         await using var transaction = await deletionDb.Database.BeginTransactionAsync();
         Assert.Equal(
-            new SocialPrivacyResult(1, 1, 0),
+            new SocialPrivacyResult(
+                StoryLikes: 1,
+                OutgoingFollows: 1,
+                NotificationOutboxActorsScrubbed: 1),
             await deletionScope.ServiceProvider
                 .GetRequiredService<ISocialPrivacyService>()
                 .UnlinkUserAsync(actor.UserId));
@@ -326,7 +336,6 @@ public sealed class SocialIntegrationTests(PostgreSqlIdentityFixture fixture) : 
         Assert.True(socialSchema.GetProperty("properties").TryGetProperty("isActive", out _));
         Assert.False(socialSchema.GetProperty("properties").TryGetProperty("userId", out _));
         Assert.DoesNotContain(paths.EnumerateObject(), path =>
-            path.Name.Contains("notification", StringComparison.OrdinalIgnoreCase) ||
             path.Name.Contains("popular", StringComparison.OrdinalIgnoreCase) ||
             path.Name.Contains("trending", StringComparison.OrdinalIgnoreCase) ||
             path.Name.Contains("recommendation", StringComparison.OrdinalIgnoreCase) ||

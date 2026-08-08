@@ -7,10 +7,13 @@ using NovelVerse.Application.Features.Moderation.Requests;
 using NovelVerse.Application.Features.Moderation.Responses;
 using NovelVerse.Domain.Entities;
 using NovelVerse.Domain.Enums;
+using NovelVerse.Infrastructure.Notifications;
 
 namespace NovelVerse.Infrastructure.Persistence;
 
-public sealed class ModerationRepository(NovelVerseDbContext db) : IModerationRepository
+public sealed class ModerationRepository(
+    NovelVerseDbContext db,
+    NotificationProducerSupport notifications) : IModerationRepository
 {
     public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct)
     {
@@ -122,6 +125,43 @@ public sealed class ModerationRepository(NovelVerseDbContext db) : IModerationRe
             .SingleOrDefaultAsync(ct);
     public Task<ModerationAudit?> FindAuditByOperationAsync(Guid operationId, CancellationToken ct) =>
         db.ModerationAudits.AsNoTracking().SingleOrDefaultAsync(x => x.OperationId == operationId, ct);
+
+    public Task<Guid?> FindReportRecipientCandidateAsync(Guid reportId, CancellationToken ct) =>
+        db.ModerationReports.AsNoTracking()
+            .Where(report => report.Id == reportId)
+            .Select(report => report.ReporterUserId)
+            .SingleOrDefaultAsync(ct);
+
+    public Task<Guid?> FindTargetOwnerCandidateAsync(
+        ModerationTargetType targetType,
+        Guid targetId,
+        CancellationToken ct) => targetType switch
+        {
+            ModerationTargetType.Story => db.Stories.AsNoTracking()
+                .Where(story => story.Id == targetId)
+                .Select(story => (Guid?)story.CreatorUserId)
+                .SingleOrDefaultAsync(ct),
+            ModerationTargetType.Episode => db.Episodes.AsNoTracking()
+                .Where(episode => episode.Id == targetId)
+                .Select(episode => (Guid?)episode.Story.CreatorUserId)
+                .SingleOrDefaultAsync(ct),
+            ModerationTargetType.Comment => db.Comments.AsNoTracking()
+                .Where(comment => comment.Id == targetId)
+                .Select(comment => comment.AuthorUserId)
+                .SingleOrDefaultAsync(ct),
+            ModerationTargetType.User => db.UserProfiles.AsNoTracking()
+                .Where(profile => profile.UserId == targetId)
+                .Select(profile => (Guid?)profile.UserId)
+                .SingleOrDefaultAsync(ct),
+            _ => Task.FromResult<Guid?>(null)
+        };
+
+    public Task LockNotificationUsersAsync(
+        IEnumerable<Guid?> userIds,
+        CancellationToken ct) => notifications.LockUsersAsync(userIds, ct);
+
+    public Task<bool> IsNotificationRecipientEligibleAsync(Guid userId, CancellationToken ct) =>
+        notifications.IsEligibleRecipientAsync(userId, ct);
 
     private IQueryable<Story> PublicStories() => db.Stories.AsNoTracking().Where(x =>
         x.Status == StoryStatus.Published && x.Visibility == StoryVisibility.Public &&
