@@ -1,6 +1,7 @@
 using NovelVerse.Application;
 using NovelVerse.Infrastructure;
 using NovelVerse.Api.Extensions;
+using NovelVerse.Api.Health;
 using NovelVerse.Api.OpenApi;
 using Scalar.AspNetCore;
 
@@ -11,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApiFoundation(builder.Configuration, builder.Environment);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddDeploymentHealthChecks();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
 {
@@ -35,7 +37,10 @@ if (app.Environment.IsDevelopment())
 // run on plain localhost. Production retains HTTPS redirection.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseHttpsRedirection();
+    app.UseWhen(
+        context => !string.Equals(context.Request.Path.Value, "/api/v1/health/live", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(context.Request.Path.Value, "/api/v1/health/ready", StringComparison.OrdinalIgnoreCase),
+        branch => branch.UseHttpsRedirection());
 }
 
 app.UseCors(NovelVerse.Api.Configuration.CorsOptions.LocalFrontendPolicy);
@@ -55,6 +60,7 @@ app.UseRequestTimeouts();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapDeploymentHealthChecks();
 
 app.Run();
 

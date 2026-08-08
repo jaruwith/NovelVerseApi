@@ -68,6 +68,19 @@ public sealed class ApiDiscoveryTests : IClassFixture<WebApplicationFactory<Prog
         Assert.False(paths.GetProperty("/api/v1/auth/refresh").GetProperty("post").TryGetProperty("security", out _));
     }
 
+    [Fact]
+    public async Task OpenApi_DoesNotPublishDeploymentProbeEndpoints()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var paths = document.RootElement.GetProperty("paths");
+
+        Assert.True(paths.TryGetProperty("/api/v1/health", out _));
+        Assert.False(paths.TryGetProperty("/api/v1/health/live", out _));
+        Assert.False(paths.TryGetProperty("/api/v1/health/ready", out _));
+    }
+
     private static void AssertBearerRequired(JsonElement operation)
     {
         var security = operation.GetProperty("security");

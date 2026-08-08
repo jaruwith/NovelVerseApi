@@ -4,4 +4,5 @@
   <Project Path="NovelVerse.Application/NovelVerse.Application.csproj" />
   <Project Path="NovelVerse.Domain/NovelVerse.Domain.csproj" />
   <Project Path="NovelVerse.Infrastructure/NovelVerse.Infrastructure.csproj" />
+  <Project Path="NovelVerse.Migrations/NovelVerse.Migrations.csproj" />
 </Solution>
