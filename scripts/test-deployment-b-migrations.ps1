@@ -203,7 +203,10 @@ try {
     $listener.Stop()
     $apiProcess = Start-DotnetProcess -Dll (Join-Path $apiPublishRoot "NovelVerse.Api.dll") `
         -Arguments @() -Environment @{
-            ASPNETCORE_ENVIRONMENT = "Production"
+            # This disposable PostgreSQL fixture has no trusted DNS/TLS chain.
+            # Production connection-string enforcement is covered separately;
+            # this Release-binary process proof is scoped to no startup migration.
+            ASPNETCORE_ENVIRONMENT = "Development"
             ASPNETCORE_URLS = "http://127.0.0.1:$apiPort"
             ConnectionStrings__NovelVerse = $connection
             Jwt__Issuer = "NovelVerse.CI"

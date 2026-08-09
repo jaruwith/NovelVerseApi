@@ -48,6 +48,20 @@ image to be promoted unchanged.
   this ADR does not authorize that source change.
 - Database rollback remains constrained by compatibility and data safety.
 
+## Deployment C2 implementation refinement
+
+The manual ACA migration job consumes the immutable migration image by digest,
+runs with the migration user-assigned identity, resolves its connection string
+from Key Vault, and sets parallelism/completion to one with automatic retry zero.
+It is disabled in Development/Beta examples until bootstrap roles, secret values,
+reviewed artifact digest, and backup/PITR preconditions are approved.
+
+Serialization has three independent layers: a future protected GitHub environment
+must serialize deployment executions without cancelling an active migration; the
+ACA job permits one replica; and the existing migration executable owns the fixed
+PostgreSQL session advisory lock. Any nonzero job result blocks application
+rollout. C2 defines the infrastructure contract only and does not execute it.
+
 ## Rejected alternatives
 
 - API startup migration: rejected because of concurrency, privilege, readiness,

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novelverse.example/schemas/deployment-c4-promoted-release.schema.json",
+  "title": "NovelVerse immutable promoted release",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "coordinatedVersion", "promotion", "components"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "coordinatedVersion": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+" },
+    "promotion": {
+      "type": "object",
+      "required": ["timestampUtc", "runIdentity", "targetRegistry"],
+      "properties": {
+        "timestampUtc": { "type": "string", "format": "date-time" },
+        "runIdentity": { "type": "string", "minLength": 1 },
+        "targetRegistry": { "type": "string", "pattern": "^[a-z0-9]+\\.azurecr\\.io$" }
+      }
+    },
+    "components": {
+      "type": "object",
+      "required": ["api", "migration", "frontend"],
+      "properties": {
+        "api": { "$ref": "#/$defs/component" },
+        "migration": { "$ref": "#/$defs/component" },
+        "frontend": { "$ref": "#/$defs/component" }
+      }
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "target", "evidence"],
+      "properties": {
+        "source": {
+          "type": "object",
+          "required": ["repository", "commit", "digest", "archiveSha256"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+            "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+            "archiveSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          }
+        },
+        "target": {
+          "type": "object",
+          "required": ["repository", "digest", "immutableReference", "sourceDigestPreserved"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+            "immutableReference": { "type": "string", "pattern": "@sha256:[a-f0-9]{64}$" },
+            "sourceDigestPreserved": { "type": "boolean" }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "required": ["sbomSha256", "scanSha256", "provenanceReference"],
+          "properties": {
+            "sbomSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "scanSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "provenanceReference": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

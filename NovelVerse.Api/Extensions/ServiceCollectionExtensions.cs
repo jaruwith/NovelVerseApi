@@ -15,6 +15,8 @@ using System.Threading.RateLimiting;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.Timeouts;
 using NovelVerse.Api.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 
 namespace NovelVerse.Api.Extensions;
 
@@ -150,11 +152,27 @@ public static class ServiceCollectionExtensions
                     .AllowCredentials();
             }
         }));
+        if (!environment.IsDevelopment()) services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            // ACA ingress overwrites X-Forwarded-Proto before the request reaches
+            // the container. Its proxy CIDRs aren't a published stable contract,
+            // so trust only that platform-owned field and never XFF/XFH.
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            options.KnownProxies.Clear();
+            options.KnownIPNetworks.Clear();
+        });
         var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
             ?? throw new InvalidOperationException("JWT configuration is required.");
+        if (string.IsNullOrWhiteSpace(jwt.Issuer))
+            throw new InvalidOperationException("JWT issuer is required.");
+        if (string.IsNullOrWhiteSpace(jwt.Audience))
+            throw new InvalidOperationException("JWT audience is required.");
         if (jwt.SigningKey.Length < 32) throw new InvalidOperationException("JWT signing key must contain at least 32 characters.");
         if (!environment.IsDevelopment() && jwt.SigningKey.StartsWith("DEVELOPMENT_PLACEHOLDER", StringComparison.Ordinal))
             throw new InvalidOperationException("The development JWT signing key cannot be used outside Development.");
+        if (jwt.AccessTokenMinutes < 1 || jwt.RefreshTokenDays < 1)
+            throw new InvalidOperationException("JWT token lifetimes must be positive.");
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
             options.MapInboundClaims = false;

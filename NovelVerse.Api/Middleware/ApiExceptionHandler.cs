@@ -71,9 +71,10 @@ public sealed class ApiExceptionHandler(
 
         if (status == StatusCodes.Status500InternalServerError)
         {
-            logger.LogError(exception, "Unhandled exception while processing {RequestMethod} {RequestPath}",
+            logger.LogError("Unhandled exception {ExceptionType} while processing {RequestMethod} {EndpointName}",
+                exception.GetType().Name,
                 httpContext.Request.Method,
-                httpContext.Request.Path);
+                httpContext.GetEndpoint()?.DisplayName ?? "unmatched_endpoint");
         }
 
         httpContext.Response.StatusCode = status;

@@ -1,0 +1,95 @@
+\set ON_ERROR_STOP on
+
+-- Run only through the separately controlled bootstrap authority. Passwords are read
+-- from process environment and are never accepted as command-line or repository data.
+\getenv runtime_password NOVELVERSE_DB_RUNTIME_PASSWORD
+\getenv migration_password NOVELVERSE_DB_MIGRATION_PASSWORD
+
+\if :{?database_name}
+\else
+  \error database_name must be supplied with -v database_name=...
+\endif
+\if :{?runtime_role}
+\else
+  \error runtime_role must be supplied with -v runtime_role=...
+\endif
+\if :{?migration_role}
+\else
+  \error migration_role must be supplied with -v migration_role=...
+\endif
+\if :{?runtime_password}
+\else
+  \error NOVELVERSE_DB_RUNTIME_PASSWORD is required
+\endif
+\if :{?migration_password}
+\else
+  \error NOVELVERSE_DB_MIGRATION_PASSWORD is required
+\endif
+
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+  :'runtime_role', :'runtime_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'runtime_role')
+\gexec
+
+SELECT format(
+  'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+  :'runtime_role', :'runtime_password')
+\gexec
+
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+  :'migration_role', :'migration_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migration_role')
+\gexec
+
+SELECT format(
+  'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+  :'migration_role', :'migration_password')
+\gexec
+
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'database_name', :'runtime_role')
+\gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'database_name', :'migration_role')
+\gexec
+
+-- Membership exists only long enough to establish privileges owned by the migration
+-- principal. It is revoked before this bootstrap session completes.
+SELECT format('GRANT %I TO CURRENT_USER', :'migration_role')
+\gexec
+
+\connect :database_name
+
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SELECT format('ALTER SCHEMA public OWNER TO %I', :'migration_role')
+\gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'runtime_role')
+\gexec
+
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'runtime_role')
+\gexec
+SELECT format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO %I', :'runtime_role')
+\gexec
+SELECT format('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO %I', :'runtime_role')
+\gexec
+
+SELECT format('SET ROLE %I', :'migration_role')
+\gexec
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
+  :'runtime_role')
+\gexec
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I',
+  :'runtime_role')
+\gexec
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO %I',
+  :'runtime_role')
+\gexec
+RESET ROLE;
+SELECT format('REVOKE %I FROM CURRENT_USER', :'migration_role')
+\gexec
+
+-- The bootstrap authority remains outside the application runtime and migration job.
+-- Its lifecycle, password rotation, and any later removal are operator-controlled gates.

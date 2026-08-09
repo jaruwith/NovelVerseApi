@@ -3,6 +3,7 @@ using NovelVerse.Infrastructure;
 using NovelVerse.Api.Extensions;
 using NovelVerse.Api.Health;
 using NovelVerse.Api.OpenApi;
+using NovelVerse.Api.Observability;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,8 +11,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddApiFoundation(builder.Configuration, builder.Environment);
+builder.Services.AddDeploymentObservability(builder.Configuration);
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddDeploymentHealthChecks();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
@@ -23,6 +25,9 @@ builder.Services.AddOpenApi(options =>
 var app = builder.Build();
 
 app.UseExceptionHandler();
+
+if (!app.Environment.IsDevelopment())
+    app.UseForwardedHeaders();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

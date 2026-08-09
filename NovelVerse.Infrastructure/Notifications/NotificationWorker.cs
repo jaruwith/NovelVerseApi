@@ -143,10 +143,25 @@ internal sealed class NotificationWorkerStore(
             foreach (var row in rows)
                 await evidence.ReachAsync("after_claim_commit", row.EventId, ownerId, cancellationToken);
         }
-        telemetry.SetBacklog(rows.Count, 0);
+        var backlog = await db.Database.SqlQueryRaw<NotificationBacklogRow>("""
+            SELECT COUNT(*) FILTER (
+                       WHERE processed_at IS NULL AND dead_lettered_at IS NULL
+                   )::bigint AS "Pending",
+                   COALESCE(EXTRACT(EPOCH FROM (
+                       @now - MIN(occurred_at) FILTER (
+                           WHERE processed_at IS NULL AND dead_lettered_at IS NULL
+                       )
+                   )), 0)::double precision AS "OldestAgeSeconds",
+                   COUNT(*) FILTER (WHERE dead_lettered_at IS NOT NULL)::bigint AS "DeadLetters"
+            FROM notification_outbox_events
+            """, new NpgsqlParameter<DateTimeOffset>("now", now))
+            .SingleAsync(cancellationToken);
+        telemetry.SetBacklog(backlog.Pending, backlog.OldestAgeSeconds, backlog.DeadLetters);
         return rows.Select(row => new ClaimedNotificationEvent(
             row.EventId, row.OwnerId, row.ActorUserId, row.RecipientUserId)).ToArray();
     }
+
+    private sealed record NotificationBacklogRow(long Pending, double OldestAgeSeconds, long DeadLetters);
 
     public Task<int> RenewLeasesAsync(
         Guid ownerId,

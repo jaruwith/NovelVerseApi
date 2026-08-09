@@ -2,11 +2,11 @@
 
 | Item | Value |
 |---|---|
-| Status | Approved architecture; Deployment A implemented and locally validated |
+| Status | Approved architecture; Deployment A+B merged/remote-verified; Deployment C1+C2+C3+C4 foundation implemented and validated locally without Azure apply |
 | Scope | Local, Development/Test, Staging/Beta, and Production deployment |
-| Coordinated baseline | `v1.4.0-alpha.1` |
-| Backend baseline | `5ded7c576fd8441aa44ffbd9376f65760b35d7e3` |
-| Frontend baseline | `bd3c6c7fab18dc4773900fa73f97659b18ebf4f0` |
+| Coordinated baseline | `v1.4.0-alpha.2` |
+| Backend baseline | `a76b39d1037821e0c7370f441e8a4e1580c14226` |
+| Frontend baseline | `f96a38c78e006b0395d8da0ca92791cf26e78008` |
 | Primary Beta platform | Azure Container Apps with Azure Database for PostgreSQL Flexible Server |
 | Production path | Hardened Azure Container Apps; reconsider AKS only when measured requirements justify it |
 | Non-claim | This document is not Beta or Production readiness approval |
@@ -17,8 +17,9 @@ This document defines the end-to-end deployment architecture for NovelVerse. It
 closes architecture choices while preserving policy decisions that require named
 product, privacy, safety, legal, security, finance, or operations owners. It does
 not claim that pipelines, cloud resources, runbooks, dashboards, or operational
-controls exist today. Deployment A adds local container build and health
-foundations only.
+controls exist today. Deployment A+B provide the merged container, health, CI,
+migration, and immutable-artifact foundations. Deployment C1 adds locally
+validated Azure IaC only; it performs no cloud deployment.
 
 The binding decisions are supplemented by:
 
@@ -60,7 +61,9 @@ The binding decisions are supplemented by:
 - `GET /api/v1/health` returns process/service/version/time metadata. It does not
   check PostgreSQL and is not a dependency readiness probe.
 - `GET /api/v1/health/live` is dependency-free liveness;
-  `GET /api/v1/health/ready` performs bounded PostgreSQL connectivity readiness.
+  `GET /api/v1/health/ready` performs bounded PostgreSQL connectivity and, when
+  the deployment guard is enabled, exact durable-media mount/write/read/delete
+  readiness. It must fail rather than accept an ephemeral path fallback.
   Both are anonymous, minimal, no-store, and excluded from product OpenAPI.
 - Media storage is currently `LOCAL` and creates/writes under
   `MediaStorage:LocalRoot` (`App_Data/media` by default). An ephemeral container
@@ -109,6 +112,10 @@ host headers, cache bypass for API traffic, certificate binding, and revision
 targets are deployment-tested. Azure Front Door/WAF remains an optional later
 edge-hardening decision when global routing, private-origin integration, WAF, or
 measured availability/security needs justify its cost; it is not silently assumed.
+The reviewed Azure resource surface is the stable environment child resource
+`Microsoft.App/managedEnvironments/httpRouteConfigs`. Deployment C1 records the
+contract but does not create a route before the C3 target apps, approved domain,
+and certificate exist.
 
 ## Logical service topology
 
@@ -345,7 +352,8 @@ check but must not be presented as database readiness.
   no PostgreSQL or remote dependency. Temporary DB failure must not restart a
   healthy process repeatedly.
 - `/api/v1/health/ready`: startup validates required configuration and the probe
-  performs a tightly bounded PostgreSQL connectivity check. It returns not-ready
+  performs tightly bounded PostgreSQL connectivity plus the required durable
+  media mount/write/read/delete check. It returns not-ready
   during graceful drain. Worker health is separate when workers are dedicated.
 - Worker health: heartbeat/progress, lease-renewal success, backlog age, and last
   successful batch are metrics; loss of worker readiness must not remove healthy
@@ -653,8 +661,8 @@ when implementation and organizational ownership exist.
 
 ### Deployment B — CI, migration, and immutable artifacts
 
-- **Implemented and locally validated; first GitHub-hosted run remains a reviewed
-  commit/merge gate.** See
+- **Implemented, independently approved, merged, and verified on GitHub-hosted
+  CI.** See
   `docs/development/DEPLOYMENT_B_CI_MIGRATION_ARTIFACTS.md` and the paired
   Frontend evidence document.
 - Secretless read-only PR CI plus trusted main/tag artifact workflows; full-SHA
@@ -671,10 +679,27 @@ when implementation and organizational ownership exist.
 
 ### Deployment C — Development and Beta platform
 
-- ACA/managed PostgreSQL environment definitions, private networking, ingress,
-  Key Vault/Managed Identity, single-API Beta topology, dashboards and alerts.
-- Cursor key operation, dead-letter ownership/replay tool direction, smoke and
-  promotion controls.
+- **C1 implemented and locally validated:** resource-group-scoped Bicep defines
+  Standard ACR, the VNet/subnet foundation, an external workload-profile ACA
+  environment, and its Log Analytics dependency. It creates no app, database,
+  identity, domain, certificate, or Azure resource during local validation. See
+  `docs/development/DEPLOYMENT_C1_AZURE_IAC_FOUNDATION.md`.
+- **C2 implemented and locally validated:** private PostgreSQL Flexible Server
+  16/private DNS, separated database roles, private RBAC Key Vaults, user-assigned
+  identities, secret/rotation contracts, and a disabled-by-default manual ACA
+  migration job. No cloud apply or secret population occurred. See
+  `docs/development/DEPLOYMENT_C2_IDENTITY_DATABASE_MIGRATION.md`.
+- C3: **implemented locally without Azure apply** — digest-bound API/frontend
+  apps, native same-origin route, optional domain/certificate binding, HTTPS,
+  narrow forwarded-header/CORS handling, private durable media, and enforced
+  single-API hosted-worker Beta topology. Deployed-stack validation remains C4.
+- C4: **implemented and locally validated without Azure apply** â€” one Azure
+  Monitor OpenTelemetry exporter, workspace-based Application Insights, bounded
+  diagnostics, Beta workbook/owned alerts, exact ACR promotion manifest/tooling,
+  fail-closed plan/apply rollout, deployed smoke/Browser E2E foundations, and an
+  executable forward-fix-only rollback contract. Cloud what-if, deployment, and
+  deployed-stack evidence await an approved binding. See
+  `docs/development/DEPLOYMENT_C4_OBSERVABILITY_BETA_VALIDATION.md`.
 
 ### Deployment D — Production operational closure
 

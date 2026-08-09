@@ -16,6 +16,7 @@ public sealed class NotificationTelemetry : INotificationTelemetry, IDisposable
     private readonly Counter<long> _rateLimits;
     private readonly Counter<long> _markOne;
     private readonly Counter<long> _privacyRows;
+    private readonly Counter<long> _privacyFailures;
     private readonly Counter<long> _producerOutcomes;
     private readonly Histogram<double> _materialization;
     private readonly Histogram<double> _feed;
@@ -26,6 +27,7 @@ public sealed class NotificationTelemetry : INotificationTelemetry, IDisposable
     private readonly Histogram<double> _batchDuration;
     private long _pending;
     private double _oldestAge;
+    private long _deadLettered;
 
     public NotificationTelemetry()
     {
@@ -38,6 +40,7 @@ public sealed class NotificationTelemetry : INotificationTelemetry, IDisposable
         _rateLimits = _meter.CreateCounter<long>("novelverse.notifications.rate_limit_outcomes");
         _markOne = _meter.CreateCounter<long>("novelverse.notifications.mark_one_outcomes");
         _privacyRows = _meter.CreateCounter<long>("novelverse.notifications.privacy_rows");
+        _privacyFailures = _meter.CreateCounter<long>("novelverse.notifications.privacy_failures");
         _producerOutcomes = _meter.CreateCounter<long>("novelverse.notifications.producer_outcomes");
         _materialization = _meter.CreateHistogram<double>("novelverse.notifications.materialization_ms");
         _feed = _meter.CreateHistogram<double>("novelverse.notifications.feed_ms");
@@ -48,6 +51,7 @@ public sealed class NotificationTelemetry : INotificationTelemetry, IDisposable
         _batchDuration = _meter.CreateHistogram<double>("novelverse.notifications.worker_batch_ms");
         _meter.CreateObservableGauge("novelverse.notifications.pending", () => Interlocked.Read(ref _pending));
         _meter.CreateObservableGauge("novelverse.notifications.oldest_pending_seconds", () => Volatile.Read(ref _oldestAge));
+        _meter.CreateObservableGauge("novelverse.notifications.dead_lettered", () => Interlocked.Read(ref _deadLettered));
     }
 
     public void RecordProcessed(NotificationEventType eventType, NotificationProcessingOutcome outcome) =>
@@ -70,8 +74,15 @@ public sealed class NotificationTelemetry : INotificationTelemetry, IDisposable
     public void RecordMarkOne(string outcome) => _markOne.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
     public void RecordMarkAll(long affectedRows) => _markAll.Record(affectedRows);
     public void RecordPrivacy(int inboxRows, int outboxRows) => _privacyRows.Add(inboxRows + outboxRows);
+    public void RecordPrivacyFailure(string operation) => _privacyFailures.Add(1,
+        new KeyValuePair<string, object?>("operation", operation));
     public void RecordWorkerBatch(int size, TimeSpan duration) { _batchSize.Record(size); _batchDuration.Record(duration.TotalMilliseconds); }
-    public void SetBacklog(long pending, double oldestAgeSeconds) { Interlocked.Exchange(ref _pending, pending); Volatile.Write(ref _oldestAge, oldestAgeSeconds); }
+    public void SetBacklog(long pending, double oldestAgeSeconds, long deadLetters)
+    {
+        Interlocked.Exchange(ref _pending, pending);
+        Volatile.Write(ref _oldestAge, oldestAgeSeconds);
+        Interlocked.Exchange(ref _deadLettered, deadLetters);
+    }
     public void RecordProducer(NotificationEventType eventType, string outcome) =>
         _producerOutcomes.Add(1, Tags(eventType, outcome));
     public void Dispose() => _meter.Dispose();

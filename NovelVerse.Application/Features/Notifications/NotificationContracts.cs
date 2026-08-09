@@ -270,7 +270,8 @@ public interface INotificationTelemetry
     void RecordMarkOne(string outcome);
     void RecordMarkAll(long affectedRows);
     void RecordPrivacy(int inboxRows, int outboxRows);
+    void RecordPrivacyFailure(string operation);
     void RecordWorkerBatch(int size, TimeSpan duration);
-    void SetBacklog(long pending, double oldestAgeSeconds);
+    void SetBacklog(long pending, double oldestAgeSeconds, long deadLetters);
     void RecordProducer(NotificationEventType eventType, string outcome);
 }
