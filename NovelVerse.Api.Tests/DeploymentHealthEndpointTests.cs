@@ -91,6 +91,20 @@ public sealed class DeploymentHealthEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Readiness_IsNonReadyWhenDurableMediaMountIsRequiredButAbsent()
+    {
+        await using var factory = CreateFactory(_postgres.GetConnectionString(), requireDurableMediaMount: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        using var response = await client.GetAsync("/api/v1/health/ready");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Unhealthy", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("/proc/", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ExistingMetadataHealthEndpoint_RemainsAvailableWithoutAuthentication()
     {
         using var client = _healthyFactory.CreateClient(new WebApplicationFactoryClientOptions
@@ -104,12 +118,13 @@ public sealed class DeploymentHealthEndpointTests : IAsyncLifetime
         Assert.Contains("NovelVerse.Api", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
-    private WebApplicationFactory<Program> CreateFactory(string connectionString) =>
+    private WebApplicationFactory<Program> CreateFactory(string connectionString, bool requireDurableMediaMount = false) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("ConnectionStrings:NovelVerse", connectionString);
             builder.UseSetting("Notifications:Worker:Enabled", "false");
+            builder.UseSetting("Deployment:RequireDurableMediaMount", requireDurableMediaMount.ToString());
             builder.ConfigureLogging(logging => logging.ClearProviders());
         });
 

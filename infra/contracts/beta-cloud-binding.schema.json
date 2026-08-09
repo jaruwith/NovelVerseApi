@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novelverse.example/schemas/deployment-c4-beta-cloud-binding.schema.json",
+  "title": "NovelVerse Deployment C4 Beta cloud binding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "environment", "subscriptionId", "resourceGroup", "region", "resourceSuffix",
+    "network", "platform", "acr", "containerApps", "identities", "oidc", "keyVault", "postgresql",
+    "media", "observability", "publicEndpoint",
+    "alertActionGroupResourceId", "approvedSourceReleaseManifestSha256", "authorization"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "environment": { "const": "Beta" },
+    "subscriptionId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+    "resourceGroup": { "type": "string", "minLength": 1 },
+    "region": { "type": "string", "minLength": 1 },
+    "resourceSuffix": { "type": "string", "pattern": "^[a-z0-9]{3,10}$" },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["virtualNetworkAddressPrefix", "acaInfrastructureSubnetPrefix", "dataSubnetPrefix", "privateEndpointSubnetPrefix"],
+      "properties": {
+        "virtualNetworkAddressPrefix": { "type": "string", "minLength": 1 },
+        "acaInfrastructureSubnetPrefix": { "type": "string", "minLength": 1 },
+        "dataSubnetPrefix": { "type": "string", "minLength": 1 },
+        "privateEndpointSubnetPrefix": { "type": "string", "minLength": 1 }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["acrSku", "acaWorkloadProfileType", "zoneRedundant", "logAnalyticsRetentionInDays"],
+      "properties": {
+        "acrSku": { "enum": ["Standard", "Premium"] },
+        "acaWorkloadProfileType": { "enum": ["Consumption", "D4"] },
+        "zoneRedundant": { "type": "boolean" },
+        "logAnalyticsRetentionInDays": { "type": "integer", "minimum": 0, "maximum": 730 }
+      }
+    },
+    "acr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "loginServer", "repositories"],
+      "properties": {
+        "name": { "type": "string", "minLength": 5 },
+        "loginServer": { "type": "string", "pattern": "^[a-z0-9]+\\.azurecr\\.io$" },
+        "repositories": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api", "migration", "frontend"],
+          "properties": {
+            "api": { "const": "novelverse-api" },
+            "migration": { "const": "novelverse-migrations" },
+            "frontend": { "const": "novelverse-web" }
+          }
+        }
+      }
+    },
+    "containerApps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environmentName", "apiAppName", "frontendAppName", "migrationJobName", "routeConfigName"],
+      "properties": {
+        "environmentName": { "type": "string", "minLength": 1 },
+        "apiAppName": { "type": "string", "minLength": 1 },
+        "frontendAppName": { "type": "string", "minLength": 1 },
+        "migrationJobName": { "type": "string", "minLength": 1 },
+        "routeConfigName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["apiPrincipalId", "migrationPrincipalId", "frontendPrincipalId"],
+      "properties": {
+        "apiPrincipalId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "migrationPrincipalId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "frontendPrincipalId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "tenantId", "principalId"],
+      "properties": {
+        "clientId": { "type": "string", "format": "uuid" },
+        "tenantId": { "type": "string", "format": "uuid" },
+        "principalId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "keyVault": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtimeName", "migrationName", "runtimeSecretNames", "migrationSecretNames"],
+      "properties": {
+        "runtimeName": { "type": "string", "minLength": 3 },
+        "migrationName": { "type": "string", "minLength": 3 },
+        "runtimeSecretNames": { "type": "array", "minItems": 5, "uniqueItems": true, "items": { "type": "string", "minLength": 3 } },
+        "migrationSecretNames": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 3 } }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serverName", "databaseName", "administratorLogin", "skuTier", "skuName", "storageSizeGB",
+        "backupRetentionDays", "geoRedundantBackup", "highAvailabilityMode", "minimumBackupRetentionDays", "requirePointInTimeRestore"],
+      "properties": {
+        "serverName": { "type": "string", "minLength": 3 },
+        "databaseName": { "type": "string", "minLength": 1 },
+        "administratorLogin": { "type": "string", "minLength": 1 },
+        "skuTier": { "enum": ["Burstable", "GeneralPurpose", "MemoryOptimized"] },
+        "skuName": { "type": "string", "minLength": 1 },
+        "storageSizeGB": { "type": "integer", "minimum": 32 },
+        "backupRetentionDays": { "type": "integer", "minimum": 7, "maximum": 35 },
+        "geoRedundantBackup": { "type": "boolean" },
+        "highAvailabilityMode": { "enum": ["Disabled", "SameZone", "ZoneRedundant"] },
+        "minimumBackupRetentionDays": { "type": "integer", "minimum": 7, "maximum": 35 },
+        "requirePointInTimeRestore": { "const": true }
+      }
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["storageAccountName", "fileShareName", "fileShareQuotaGiB"],
+      "properties": {
+        "storageAccountName": { "type": "string", "pattern": "^[a-z0-9]{3,24}$" },
+        "fileShareName": { "type": "string", "pattern": "^[a-z0-9-]{3,63}$" },
+        "fileShareQuotaGiB": { "type": "integer", "minimum": 1, "maximum": 102400 }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicationInsightsName", "samplingRatio"],
+      "properties": {
+        "applicationInsightsName": { "type": "string", "minLength": 1 },
+        "samplingRatio": { "enum": ["0.05", "0.1", "0.25"] }
+      }
+    },
+    "publicEndpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseUrl", "approvedHostname", "customDomainName", "customDomainCertificateResourceId", "useAutomaticCertificate"],
+      "properties": {
+        "baseUrl": { "type": "string", "pattern": "^https://" },
+        "approvedHostname": { "type": "string", "minLength": 1 },
+        "customDomainName": { "type": "string" },
+        "customDomainCertificateResourceId": { "type": "string" },
+        "useAutomaticCertificate": { "const": false }
+      }
+    },
+    "alertActionGroupResourceId": { "type": "string", "pattern": "^/subscriptions/.+/providers/microsoft.insights/actionGroups/.+$" },
+    "approvedSourceReleaseManifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "approvedPromotedReleaseManifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "approvedPreviousPromotedReleaseManifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "approvedPreviousConfigurationSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "approvedRollbackStateSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["planApproved", "applyApproved", "approvedBy", "approvedAtUtc"],
+      "properties": {
+        "planApproved": { "type": "boolean" },
+        "applyApproved": { "type": "boolean" },
+        "approvedBy": { "type": "string", "minLength": 1 },
+        "approvedAtUtc": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

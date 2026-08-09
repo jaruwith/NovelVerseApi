@@ -14,13 +14,21 @@ public sealed class SocialPrivacyService(
         Guid userId,
         CancellationToken ct = default)
     {
-        if (db.Database.CurrentTransaction is not null)
-            return await UnlinkWithinTransactionAsync(userId, ct);
+        try
+        {
+            if (db.Database.CurrentTransaction is not null)
+                return await UnlinkWithinTransactionAsync(userId, ct);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var result = await UnlinkWithinTransactionAsync(userId, ct);
-        await transaction.CommitAsync(ct);
-        return result;
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var result = await UnlinkWithinTransactionAsync(userId, ct);
+            await transaction.CommitAsync(ct);
+            return result;
+        }
+        catch
+        {
+            notificationTelemetry.RecordPrivacyFailure("unlink_user");
+            throw;
+        }
     }
 
     private async Task<SocialPrivacyResult> UnlinkWithinTransactionAsync(

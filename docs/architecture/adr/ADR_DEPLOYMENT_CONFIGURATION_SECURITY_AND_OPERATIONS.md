@@ -48,6 +48,28 @@ No replay or operational toggle is public HTTP surface.
 - Local filesystem media is not valid on an ephemeral Production container and
   requires a durable storage decision before media-enabled Beta.
 
+## Deployment C2 implementation refinement
+
+Beta uses PostgreSQL password credentials stored as separate Key Vault secrets
+for runtime and migration roles. This is a deliberate phased choice: the current
+Npgsql registration uses a static connection string and has no Entra token
+refresh provider. Entra database authentication remains a future hardening path,
+not an implemented claim.
+
+Two environment-scoped Key Vaults use Azure RBAC, disable public access, and are
+reached through private endpoints. The API identity receives Secrets User only
+on the runtime vault; the migration identity receives it only on the migration
+vault. Both receive ACR Pull. The frontend pull identity receives ACR Pull only
+and cannot read application secrets. No secret value is provisioned by IaC.
+
+The current JWT implementation accepts one active symmetric signing key. C2
+therefore defines a Key Vault provisioning contract and coordinated restart/
+session policy boundary, but does not claim overlap validation for two JWT keys.
+Adding multiple JWT validation keys requires a separately reviewed application
+change before any zero-disruption rotation promise. Notifications cursors already
+support one current key plus a bounded previous-key set and retain the approved
+overlap sequence.
+
 ## Security invariants
 
 - Non-root, minimal, pinned images; least-privilege registry, database, Key Vault,

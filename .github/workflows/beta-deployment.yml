@@ -1,0 +1,176 @@
+name: Beta deployment plan or protected apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Plan runs what-if only; Apply still requires the beta-apply environment approval
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-deployment-${{ github.event.inputs.mode }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: beta-plan
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      frontend_commit: ${{ steps.release.outputs.frontend_commit }}
+      oidc_client_id: ${{ steps.release.outputs.oidc_client_id }}
+      oidc_tenant_id: ${{ steps.release.outputs.oidc_tenant_id }}
+      subscription_id: ${{ steps.release.outputs.subscription_id }}
+    steps:
+      - name: Check out reviewed deployment tooling
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Materialize protected non-secret binding and promoted manifest
+        id: release
+        shell: pwsh
+        env:
+          CLOUD_BINDING_JSON: ${{ vars.BETA_CLOUD_BINDING_JSON }}
+          PROMOTED_RELEASE_JSON: ${{ vars.BETA_PROMOTED_RELEASE_JSON }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:CLOUD_BINDING_JSON) -or
+              [string]::IsNullOrWhiteSpace($env:PROMOTED_RELEASE_JSON)) {
+            throw 'Protected Beta binding or promoted release is absent.'
+          }
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/beta-binding.json", $env:CLOUD_BINDING_JSON)
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/promoted-release.json", $env:PROMOTED_RELEASE_JSON)
+          $release = $env:PROMOTED_RELEASE_JSON | ConvertFrom-Json
+          $binding = $env:CLOUD_BINDING_JSON | ConvertFrom-Json
+          "frontend_commit=$($release.components.frontend.source.commit)" >> $env:GITHUB_OUTPUT
+          "oidc_client_id=$($binding.oidc.clientId)" >> $env:GITHUB_OUTPUT
+          "oidc_tenant_id=$($binding.oidc.tenantId)" >> $env:GITHUB_OUTPUT
+          "subscription_id=$($binding.subscriptionId)" >> $env:GITHUB_OUTPUT
+
+      - name: Authenticate to exact approved Azure binding with OIDC
+        uses: Azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        with:
+          client-id: ${{ steps.release.outputs.oidc_client_id }}
+          tenant-id: ${{ steps.release.outputs.oidc_tenant_id }}
+          subscription-id: ${{ steps.release.outputs.subscription_id }}
+
+      - name: Download and verify pinned Bicep 0.46.1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = "$env:RUNNER_TEMP/bicep"
+          Invoke-WebRequest -Uri 'https://github.com/Azure/bicep/releases/download/v0.46.1/bicep-linux-x64' -OutFile $path
+          if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+              '3e011d629ea4311b7a7dd8f0040ab2b1a072ea4ff5d02cb75e0e55a9a6703fb9') {
+            throw 'Pinned Linux Bicep checksum mismatch.'
+          }
+          chmod +x $path
+          & $path --version
+
+      - name: Run reviewed what-if plan
+        shell: pwsh
+        env:
+          NOVELVERSE_POSTGRES_ADMIN_PASSWORD: ${{ secrets.NOVELVERSE_POSTGRES_ADMIN_PASSWORD }}
+        run: |
+          ./scripts/Invoke-BetaRollout.ps1 -Mode Plan `
+            -CloudBinding "$env:RUNNER_TEMP/beta-binding.json" `
+            -PromotedReleaseManifest "$env:RUNNER_TEMP/promoted-release.json" `
+            -BicepParameterFile ./infra/environments/beta.bicepparam `
+            -BicepExecutable "$env:RUNNER_TEMP/bicep" `
+            -OutputEvidencePath "$env:RUNNER_TEMP/beta-what-if.json"
+
+      - name: Retain reviewed what-if and its exact inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beta-plan-bundle-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/beta-binding.json
+            ${{ runner.temp }}/promoted-release.json
+            ${{ runner.temp }}/beta-what-if.json
+          if-no-files-found: error
+          retention-days: 14
+
+  apply:
+    if: github.event.inputs.mode == 'apply'
+    needs: plan
+    runs-on: [self-hosted, linux, x64, novelverse-beta-private]
+    timeout-minutes: 70
+    environment: beta-apply
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out reviewed Backend deployment tooling
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          path: backend
+
+      - name: Check out exact promoted Frontend source for deployed E2E
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          repository: jaruwith/novelverse
+          ref: ${{ needs.plan.outputs.frontend_commit }}
+          path: frontend
+
+      - name: Download the exact reviewed plan inputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: beta-plan-bundle-${{ github.run_id }}
+          path: ${{ runner.temp }}
+
+      - name: Authenticate to exact approved Azure binding with OIDC
+        uses: Azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        with:
+          client-id: ${{ needs.plan.outputs.oidc_client_id }}
+          tenant-id: ${{ needs.plan.outputs.oidc_tenant_id }}
+          subscription-id: ${{ needs.plan.outputs.subscription_id }}
+
+      - name: Download and verify pinned Bicep 0.46.1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = "$env:RUNNER_TEMP/bicep"
+          Invoke-WebRequest -Uri 'https://github.com/Azure/bicep/releases/download/v0.46.1/bicep-linux-x64' -OutFile $path
+          if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+              '3e011d629ea4311b7a7dd8f0040ab2b1a072ea4ff5d02cb75e0e55a9a6703fb9') {
+            throw 'Pinned Linux Bicep checksum mismatch.'
+          }
+          chmod +x $path
+
+      - name: Install exact Frontend Browser E2E dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Execute fail-closed Beta rollout
+        working-directory: backend
+        shell: pwsh
+        env:
+          NOVELVERSE_POSTGRES_ADMIN_PASSWORD: ${{ secrets.NOVELVERSE_POSTGRES_ADMIN_PASSWORD }}
+          NOVELVERSE_BETA_ACCESS_TOKEN: ${{ secrets.NOVELVERSE_BETA_ACCESS_TOKEN }}
+        run: |
+          ./scripts/Invoke-BetaRollout.ps1 -Mode Apply -ConfirmApply `
+            -CloudBinding "$env:RUNNER_TEMP/beta-binding.json" `
+            -PromotedReleaseManifest "$env:RUNNER_TEMP/promoted-release.json" `
+            -BicepParameterFile ./infra/environments/beta.bicepparam `
+            -BicepExecutable "$env:RUNNER_TEMP/bicep" `
+            -ReviewedPlanEvidencePath "$env:RUNNER_TEMP/beta-what-if.json" `
+            -FrontendRepositoryPath ../frontend `
+            -OutputEvidencePath "$env:RUNNER_TEMP/beta-rollout.json"
+
+      - name: Retain rollout evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beta-rollout-${{ github.run_id }}
+          path: ${{ runner.temp }}/beta-rollout.json
+          if-no-files-found: error
+          retention-days: 14

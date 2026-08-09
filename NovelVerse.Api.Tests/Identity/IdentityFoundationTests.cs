@@ -152,10 +152,13 @@ public sealed class IdentityFoundationTests(PostgreSqlIdentityFixture fixture) :
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
+            builder.UseSetting("ConnectionStrings:NovelVerse",
+                "Host=production-test.invalid;Database=novelverse;Username=novelverse_runtime;Password=production-test-only;SSL Mode=VerifyFull;Maximum Pool Size=30");
             builder.UseSetting("Jwt:SigningKey", "production-test-only-signing-key-with-at-least-32-characters");
             builder.UseSetting("Notifications:Cursor:CurrentKeyId", "production-test");
             builder.UseSetting("Notifications:Cursor:CurrentKeyBase64", "cHJvZHVjdGlvbi10ZXN0LWN1cnNvci1rZXktd2l0aC0zMi1ieXRlcw==");
             builder.UseSetting("Notifications:Worker:Enabled", "false");
+            builder.UseSetting("Deployment:ExpectedRuntimeMaxPoolSize", "30");
             builder.ConfigureLogging(logging => logging.ClearProviders());
         });
         using var response = await factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false })
