@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$BicepPath = 'bicep')
+param(
+    [string]$BicepPath = 'bicep',
+    [switch]$SkipCrossRepositoryFrontendChecks
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -311,18 +314,22 @@ try {
         Assert-True ($match.Groups[1].Value -match '^[a-f0-9]{40}$') "Workflow action is not SHA pinned: $($match.Value)"
     }
 
-    $frontendScript = Join-Path (Split-Path -Parent $root) 'novelverse/scripts/test-deployed-beta.mjs'
-    & node --check $frontendScript
-    if ($LASTEXITCODE -ne 0) { throw 'Deployed Browser E2E syntax failed.' }
-    & node $frontendScript --validate-config-only --base-url 'https://beta.example.invalid' `
-        --approved-hostname 'beta.example.invalid' --environment Beta --coordinated-release 'v1.4.0-alpha.2'
-    if ($LASTEXITCODE -ne 0) { throw 'Deployed Browser E2E safe configuration validation failed.' }
-    $ErrorActionPreference = 'Continue'
-    & node $frontendScript --validate-config-only --base-url 'https://production.example.invalid' `
-        --approved-hostname 'production.example.invalid' --environment Beta --coordinated-release 'v1.4.0-alpha.2' 2>$null
-    $unsafeExitCode = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    Assert-True ($unsafeExitCode -ne 0) 'Deployed Browser E2E accepted a Production-like hostname.'
+    $browserE2eConfig = 'SEPARATE_FRONTEND_CI'
+    if (-not $SkipCrossRepositoryFrontendChecks) {
+        $frontendScript = Join-Path (Split-Path -Parent $root) 'novelverse/scripts/test-deployed-beta.mjs'
+        & node --check $frontendScript
+        if ($LASTEXITCODE -ne 0) { throw 'Deployed Browser E2E syntax failed.' }
+        & node $frontendScript --validate-config-only --base-url 'https://beta.example.invalid' `
+            --approved-hostname 'beta.example.invalid' --environment Beta --coordinated-release 'v1.4.0-alpha.2'
+        if ($LASTEXITCODE -ne 0) { throw 'Deployed Browser E2E safe configuration validation failed.' }
+        $ErrorActionPreference = 'Continue'
+        & node $frontendScript --validate-config-only --base-url 'https://production.example.invalid' `
+            --approved-hostname 'production.example.invalid' --environment Beta --coordinated-release 'v1.4.0-alpha.2' 2>$null
+        $unsafeExitCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        Assert-True ($unsafeExitCode -ne 0) 'Deployed Browser E2E accepted a Production-like hostname.'
+        $browserE2eConfig = 'PASS'
+    }
 
     [pscustomobject]@{
         result = 'PASS'
@@ -333,7 +340,7 @@ try {
         rolloutStages = 14
         badReleaseCases = 10
         rollbackSimulation = 'A-B-A PASS'
-        browserE2eConfig = 'PASS'
+        browserE2eConfig = $browserE2eConfig
         azureCalls = 0
     } | ConvertTo-Json
 }

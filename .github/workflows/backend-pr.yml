@@ -54,7 +54,7 @@ jobs:
           ./scripts/test-deployment-c1-iac.ps1 -BicepPath "$env:RUNNER_TEMP/bicep"
           ./scripts/test-deployment-c2-iac.ps1 -BicepPath "$env:RUNNER_TEMP/bicep"
           ./scripts/test-deployment-c3-iac.ps1 -BicepPath "$env:RUNNER_TEMP/bicep"
-          ./scripts/test-deployment-c4.ps1 -BicepPath "$env:RUNNER_TEMP/bicep"
+          ./scripts/test-deployment-c4.ps1 -BicepPath "$env:RUNNER_TEMP/bicep" -SkipCrossRepositoryFrontendChecks
 
       - name: Workflow static validation
         shell: bash
