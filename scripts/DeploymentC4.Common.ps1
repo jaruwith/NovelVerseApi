@@ -36,9 +36,19 @@ function Get-DeploymentSourceSha256 {
         Get-Item -LiteralPath (Join-Path $RepositoryRoot 'scripts/Invoke-BetaRollout.ps1')
         Get-Item -LiteralPath (Join-Path $RepositoryRoot 'scripts/Test-DeployedBeta.ps1')
     ) | Sort-Object FullName
-    $rootUri = [Uri](([IO.Path]::GetFullPath($RepositoryRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar))
+    $rootPath = [IO.Path]::GetFullPath($RepositoryRoot).TrimEnd('\', '/')
+    $rootPrefix = $rootPath + [IO.Path]::DirectorySeparatorChar
+    $pathComparison = if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+        [StringComparison]::OrdinalIgnoreCase
+    } else {
+        [StringComparison]::Ordinal
+    }
     $lines = foreach ($path in $paths) {
-        $relative = [Uri]::UnescapeDataString($rootUri.MakeRelativeUri([Uri]$path.FullName).ToString())
+        $fullPath = [IO.Path]::GetFullPath($path.FullName)
+        if (-not $fullPath.StartsWith($rootPrefix, $pathComparison)) {
+            throw "Deployment source path escaped the repository root: $($path.FullName)"
+        }
+        $relative = $fullPath.Substring($rootPrefix.Length).Replace('\', '/')
         "$relative`t$((Get-FileHash -LiteralPath $path.FullName -Algorithm SHA256).Hash.ToLowerInvariant())"
     }
     return Get-StringSha256 ($lines -join "`n")
