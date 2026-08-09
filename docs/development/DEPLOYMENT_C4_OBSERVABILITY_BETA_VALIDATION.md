@@ -291,6 +291,48 @@ Release binary in Development; separate configuration tests continue to enforce
 Production `VerifyFull` and pool-budget requirements. The migration harness then
 passed all 18 migrations and failure cases.
 
+## Reviewed Git closure and hosted PR validation
+
+Git closure on 2026-08-09 created Backend PR
+[`#12`](https://github.com/jaruwith/NovelVerseApi/pull/12). The reviewed C1-C4
+commit was `564a7d0ba70efd8e58aad919353bb5ac12bd2d40`; no merge, tag, release, Azure
+login, what-if, apply, ACR promotion, secret population, or Azure resource
+creation occurred.
+
+The first hosted run, `31306600824`, is intentionally preserved as a failure:
+269/270 tests passed, while the existing
+`CommunityPerformanceTests.MillionRowFixtureUsesBoundedIndexedSeeks` one-million-
+row fixture exceeded its database read timeout on the GitHub-hosted runner. The
+timeout was not suppressed or reported as success. PR correctness CI now
+explicitly excludes the existing `Category=Performance` scale gate and verifies
+that its classification remains present. Its approved local full-suite evidence
+remains 270/270; hosted PR correctness coverage is 268/268.
+
+Two additional hosted portability failures are also preserved. Run
+`31307142072` exposed a Windows-only URI assumption in the plan/apply source hash;
+the fix uses an OS-aware, root-prefix-validated canonical relative path. Run
+`31307296976` then exposed the single-repository checkout's missing sibling
+Frontend repository. Coordinated local C4 still validates the Frontend script,
+while Backend PR CI reports `SEPARATE_FRONTEND_CI` and the Frontend PR validates
+that exact deployed-E2E configuration independently.
+
+Validation-bearing Backend head `97263865dd66c8bf8b9bda55921f3b1e732c8e19`
+passed hosted run `31307451278` on GitHub Actions Ubuntu 24.04 in 6m37s:
+
+- official Bicep `0.46.1 (545b338e2c)` with the pinned Linux checksum;
+- C1, C2, C3, and C4 compile, Development/Beta parameter, and cumulative
+  regression checks;
+- actionlint 1.7.7;
+- Release build and 268/268 non-performance correctness tests;
+- explicit separated performance-gate classification;
+- 18 migrations, zero pending model changes, and no startup migration;
+- NuGet vulnerability gates, migration artifact/clean-database proof, manifest
+  contract tests, and PR whitespace checks.
+
+The hosted C4 result reports `azureCalls: 0`. Azure resources created remain
+zero. Cloud what-if, real provider validation, and protected Beta apply remain
+future, separately approved gates. **AZURE BETA APPLY NOT AUTHORIZED.**
+
 ## Remaining gates
 
 Before Beta apply, a human must approve every cloud-binding field, real artifacts
